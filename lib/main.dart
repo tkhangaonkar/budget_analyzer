@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:provider/provider.dart';
+
+import 'data/app_state.dart';
+import 'ui/budgets_screen.dart';
+import 'ui/dashboard_screen.dart';
+import 'ui/import_flow.dart';
+import 'ui/insights_screen.dart';
+import 'ui/more_screen.dart';
+import 'ui/transactions_screen.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  final state = AppState();
+  state.load();
+  runApp(ChangeNotifierProvider.value(value: state, child: const BudgetApp()));
+}
+
+class BudgetApp extends StatelessWidget {
+  const BudgetApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    ThemeData theme(Brightness b) => ThemeData(
+      useMaterial3: true,
+      colorSchemeSeed: const Color(0xFF4F46E5),
+      brightness: b,
+      cardTheme: const CardThemeData(margin: EdgeInsets.zero),
+    );
+    return MaterialApp(
+      title: 'Budget Analyzer',
+      debugShowCheckedModeBanner: false,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      home: const LockGate(child: HomeShell()),
+    );
+  }
+}
+
+/// Asks for fingerprint / screen lock when app lock is on.
+class LockGate extends StatefulWidget {
+  final Widget child;
+  const LockGate({super.key, required this.child});
+  @override
+  State<LockGate> createState() => _LockGateState();
+}
+
+class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
+  bool _unlocked = false;
+  bool _asking = false;
+  DateTime? _pausedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) _pausedAt = DateTime.now();
+    if (s == AppLifecycleState.resumed && _pausedAt != null) {
+      // re-lock after 2 minutes in background
+      if (DateTime.now().difference(_pausedAt!) > const Duration(minutes: 2)) {
+        setState(() => _unlocked = false);
+      }
+    }
+  }
+
+  Future<void> _auth() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      final auth = LocalAuthentication();
+      final supported = await auth.isDeviceSupported();
+      final ok =
+          !supported ||
+          await auth.authenticate(localizedReason: 'Unlock Budget Analyzer', persistAcrossBackgrounding: true);
+      if (mounted) setState(() => _unlocked = ok);
+    } catch (_) {
+      if (mounted) setState(() => _unlocked = false);
+    } finally {
+      _asking = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    if (!s.loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!s.appLock || _unlocked) return widget.child;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock, size: 56),
+            const SizedBox(height: 16),
+            const Text('Budget Analyzer is locked'),
+            const SizedBox(height: 16),
+            FilledButton.icon(onPressed: _auth, icon: const Icon(Icons.fingerprint), label: const Text('Unlock')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+  @override
+  State<HomeShell> createState() => HomeShellState();
+}
+
+class HomeShellState extends State<HomeShell> {
+  int index = 0;
+  final txKey = GlobalKey<TransactionsScreenState>();
+
+  void openTransactions({String? category, bool uncategorizedOnly = false}) {
+    setState(() => index = 1);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => txKey.currentState?.applyFilter(category: category, uncategorizedOnly: uncategorizedOnly),
+    );
+  }
+
+  void go(int i) => setState(() => index = i);
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const DashboardScreen(),
+      TransactionsScreen(key: txKey),
+      const BudgetsScreen(),
+      const InsightsScreen(),
+      const MoreScreen(),
+    ];
+    return Scaffold(
+      body: IndexedStack(index: index, children: pages),
+      floatingActionButton: index <= 1
+          ? FloatingActionButton.extended(
+              onPressed: () => importStatement(context),
+              icon: const Icon(Icons.upload_file),
+              label: const Text('Import PDF'),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: go,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard),
+            label: 'Dashboard',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long),
+            label: 'Payments',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.savings_outlined),
+            selectedIcon: Icon(Icons.savings),
+            label: 'Budgets',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.lightbulb_outline),
+            selectedIcon: Icon(Icons.lightbulb),
+            label: 'Insights',
+          ),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+        ],
+      ),
+    );
+  }
+}
