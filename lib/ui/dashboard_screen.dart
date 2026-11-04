@@ -27,7 +27,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
       return Scaffold(
         appBar: AppBar(title: const Text('Budget Analyzer')),
         body: const EmptyState(
-          'Import your monthly bank statement PDF to see where your money goes.\n\n'
+          'Tap "Add" to import your bank or UPI app statement PDF, or add expenses by voice.\n\n'
           'Tip: add a short note like "groc", "food", "fuel", "rent" when you pay by UPI – '
           'SBI keeps only the first 4 letters of the note.',
         ),

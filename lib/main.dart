@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'data/app_state.dart';
 import 'ui/budgets_screen.dart';
 import 'ui/dashboard_screen.dart';
-import 'ui/import_flow.dart';
+import 'ui/add_menu.dart';
 import 'ui/insights_screen.dart';
 import 'ui/more_screen.dart';
 import 'ui/transactions_screen.dart';
@@ -146,9 +146,9 @@ class HomeShellState extends State<HomeShell> {
       body: IndexedStack(index: index, children: pages),
       floatingActionButton: index <= 1
           ? FloatingActionButton.extended(
-              onPressed: () => importStatement(context),
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Import PDF'),
+              onPressed: () => showAddMenu(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
             )
           : null,
       bottomNavigationBar: NavigationBar(

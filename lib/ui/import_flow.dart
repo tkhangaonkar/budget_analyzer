@@ -1,7 +1,6 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -34,18 +33,30 @@ Future<void> importStatement(BuildContext context) async {
     }
     if (!context.mounted) return;
   }
+  state.lastImportDebug = result.debugLines;
   if (result.rows.isEmpty) {
-    await showDialog(
+    final show = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('No transactions found'),
-        content: const Text(
-          'This PDF does not look like a bank statement table. Make sure you exported the statement PDF '
-          '(not a screenshot / scanned image).',
+        content: Text(
+          result!.debugLines.length <= 3
+              ? 'No text could be read from this PDF. It is probably a scanned image or photo – '
+                    'please download the statement PDF directly from the bank / UPI app.'
+              : 'The app could read the PDF but could not recognise the transaction table.\n\n'
+                    'Tap "Show what was read" and send a screenshot of it (hide personal details) '
+                    'so the reader can be fixed for this format.',
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('OK')),
+          if (result.debugLines.length > 3)
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Show what was read')),
+        ],
       ),
     );
+    if (show == true && context.mounted) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ImportDebugScreen(lines: result!.debugLines)));
+    }
     return;
   }
   final summary = await state.importParsed(result);
@@ -55,13 +66,23 @@ Future<void> importStatement(BuildContext context) async {
     context: context,
     builder: (c) => AlertDialog(
       icon: const Icon(Icons.check_circle, color: Colors.green, size: 40),
-      title: Text('${summary.added} payments imported'),
+      title: Text(
+        summary.added == 0 && summary.merged > 0
+            ? '${summary.merged} payments matched'
+            : '${summary.added} payments imported',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Account: ${summary.account}'),
           if (summary.from != null) Text('Period: ${df.format(summary.from!)} – ${df.format(summary.to!)}'),
+          if (summary.merged > 0)
+            Text(
+              '${summary.merged} matched payments already in your bank statement – '
+              '${summary.isUpiApp ? 'their notes were added to them' : 'combined with the UPI app entries'} '
+              '(not counted twice)',
+            ),
           if (summary.duplicates > 0) Text('${summary.duplicates} already imported earlier (skipped)'),
           if (summary.uncategorized > 0) ...[
             const SizedBox(height: 8),
@@ -159,4 +180,52 @@ Future<String?> _askPassword(BuildContext context, bool wrong) {
       ),
     ),
   );
+}
+
+/// Shows the raw lines the reader extracted, to troubleshoot unknown formats.
+class ImportDebugScreen extends StatelessWidget {
+  final List<String> lines;
+  const ImportDebugScreen({super.key, required this.lines});
+  @override
+  Widget build(BuildContext context) {
+    final mono = Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace', fontSize: 11);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('What was read'),
+        actions: [
+          IconButton(
+            tooltip: 'Copy',
+            icon: const Icon(Icons.copy),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: lines.join('\n')));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            elevation: 0,
+            color: Theme.of(context).colorScheme.tertiaryContainer,
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                'This is the text the app found in your PDF, line by line (page, x/y position: text). '
+                'It contains your personal details – blur names, account numbers and phone numbers before '
+                'sharing a screenshot.',
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1),
+              child: Text(l, style: mono),
+            ),
+        ],
+      ),
+    );
+  }
 }

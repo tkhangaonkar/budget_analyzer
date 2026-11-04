@@ -1,0 +1,324 @@
+import 'categorizer.dart';
+
+/// A transaction understood from a spoken / typed sentence.
+class VoiceDraft {
+  double amount;
+  bool isDebit;
+  String payee;
+  String? note;
+  DateTime date;
+  String? category;
+  VoiceDraft({
+    required this.amount,
+    required this.isDebit,
+    required this.payee,
+    required this.note,
+    required this.date,
+    required this.category,
+  });
+  @override
+  String toString() =>
+      '${isDebit ? '-' : '+'}$amount $payee note=$note cat=$category ${date.toIso8601String().substring(0, 10)}';
+}
+
+const _units = {
+  'zero': 0,
+  'one': 1,
+  'two': 2,
+  'three': 3,
+  'four': 4,
+  'five': 5,
+  'six': 6,
+  'seven': 7,
+  'eight': 8,
+  'nine': 9,
+  'ten': 10,
+  'eleven': 11,
+  'twelve': 12,
+  'thirteen': 13,
+  'fourteen': 14,
+  'fifteen': 15,
+  'sixteen': 16,
+  'seventeen': 17,
+  'eighteen': 18,
+  'nineteen': 19,
+  'twenty': 20,
+  'thirty': 30,
+  'forty': 40,
+  'fifty': 50,
+  'sixty': 60,
+  'seventy': 70,
+  'eighty': 80,
+  'ninety': 90,
+  'a': 1,
+  'an': 1,
+};
+const _scales = {'hundred': 100, 'thousand': 1000, 'k': 1000, 'lakh': 100000, 'lakhs': 100000, 'lac': 100000};
+
+/// "two hundred fifty" -> "250", "2.5k" -> "2500", "1 lakh" -> "100000".
+String _wordsToNumbers(String s) {
+  // 2.5k / 2k / 1.2 lakh
+  s = s.replaceAllMapped(RegExp(r'(\d+(?:\.\d+)?)\s*(k|thousand|lakhs?|lac)\b'), (m) {
+    final v = double.parse(m.group(1)!) * _scales[m.group(2)!]!;
+    return v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+  });
+  final tokens = s.split(' ');
+  final out = <String>[];
+  var i = 0;
+  while (i < tokens.length) {
+    final t = tokens[i];
+    final isNumWord = _units.containsKey(t) && !(t == 'a' || t == 'an');
+    if (!isNumWord) {
+      out.add(t);
+      i++;
+      continue;
+    }
+    var total = 0, current = 0;
+    var j = i;
+    while (j < tokens.length) {
+      final w = tokens[j];
+      if (_units.containsKey(w) && !(w == 'a' || w == 'an')) {
+        current += _units[w]!;
+      } else if (_scales.containsKey(w)) {
+        final sc = _scales[w]!;
+        if (sc == 100) {
+          current = (current == 0 ? 1 : current) * 100;
+        } else {
+          total += (current == 0 ? 1 : current) * sc;
+          current = 0;
+        }
+      } else if (w == 'and' && j + 1 < tokens.length && _units.containsKey(tokens[j + 1]) && j > i) {
+        // "two hundred and fifty"
+      } else {
+        break;
+      }
+      j++;
+    }
+    out.add('${total + current}');
+    i = j;
+  }
+  return out.join(' ');
+}
+
+final _amountRe = RegExp(
+  r'(?:₹|rs\.?|inr|rupees?)?\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\s*(?:₹|rs\.?|rupees?|bucks)?',
+);
+final _creditRe = RegExp(
+  r'\b(received|receive|got|get|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
+);
+const _months = {
+  'jan': 1,
+  'feb': 2,
+  'mar': 3,
+  'apr': 4,
+  'may': 5,
+  'jun': 6,
+  'jul': 7,
+  'aug': 8,
+  'sep': 9,
+  'oct': 10,
+  'nov': 11,
+  'dec': 12,
+};
+const _weekdays = {'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5, 'saturday': 6, 'sunday': 7};
+
+/// Words that end a payee / note phrase.
+final _stop = RegExp(
+  r'\b(for|on|at|to|from|yesterday|today|tonight|this|last|day|using|via|by|with|and|in|of|rupees?|rs|₹|\d+(st|nd|rd|th)?)\b',
+);
+
+(DateTime, String) _extractDate(String s, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  if (RegExp(r'\bday before yesterday\b').hasMatch(s)) {
+    return (today.subtract(const Duration(days: 2)), s.replaceFirst(RegExp(r'\bday before yesterday\b'), ' '));
+  }
+  if (RegExp(r'\byesterday\b').hasMatch(s)) {
+    return (today.subtract(const Duration(days: 1)), s.replaceFirst(RegExp(r'\byesterday\b'), ' '));
+  }
+  if (RegExp(r'\b(today|tonight|this morning|this evening|now)\b').hasMatch(s)) {
+    return (today, s.replaceFirst(RegExp(r'\b(today|tonight|this morning|this evening|now)\b'), ' '));
+  }
+  final ago = RegExp(r'\b(\d+) days? ago\b').firstMatch(s);
+  if (ago != null) {
+    return (today.subtract(Duration(days: int.parse(ago.group(1)!))), s.replaceFirst(ago.group(0)!, ' '));
+  }
+  final wd = RegExp(r'\b(?:on |last )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b').firstMatch(s);
+  if (wd != null) {
+    final target = _weekdays[wd.group(1)!]!;
+    var diff = (today.weekday - target) % 7;
+    if (diff == 0) diff = 7;
+    return (today.subtract(Duration(days: diff)), s.replaceFirst(wd.group(0)!, ' '));
+  }
+  // "on 5th", "on 5th november", "5 nov", "november 5"
+  final dm = RegExp(
+    r'\b(?:on (?:the )?)?(\d{1,2})(?:st|nd|rd|th)?(?: of)?(?: (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)?\b(?=(?: |$))',
+  ).allMatches(s).where((m) => m.group(0)!.contains(RegExp(r'on|st|nd|rd|th')) || m.group(2) != null).firstOrNull;
+  if (dm != null) {
+    final d = int.parse(dm.group(1)!);
+    final mo = dm.group(2) != null ? _months[dm.group(2)!]! : today.month;
+    var dt = DateTime(today.year, mo, d);
+    if (dt.isAfter(today)) dt = dm.group(2) != null ? DateTime(today.year - 1, mo, d) : DateTime(today.year, mo - 1, d);
+    if (d >= 1 && d <= 31) return (dt, s.replaceFirst(dm.group(0)!, ' '));
+  }
+  final md = RegExp(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?\b')
+      .firstMatch(s);
+  if (md != null) {
+    final mo = _months[md.group(1)!]!;
+    var dt = DateTime(today.year, mo, int.parse(md.group(2)!));
+    if (dt.isAfter(today)) dt = DateTime(today.year - 1, mo, dt.day);
+    return (dt, s.replaceFirst(md.group(0)!, ' '));
+  }
+  return (today, s);
+}
+
+String _phraseAfter(String s, String keyword) {
+  final m = RegExp('\\b$keyword (.+)').firstMatch(s);
+  if (m == null) return '';
+  final rest = m.group(1)!;
+  final stop = _stop.firstMatch(rest);
+  final p = (stop == null ? rest : rest.substring(0, stop.start)).trim();
+  return p.split(' ').take(5).join(' ');
+}
+
+String _cap(String s) => s
+    .split(' ')
+    .where((w) => w.isNotEmpty)
+    .map((w) => w.length <= 3 && w == w.toUpperCase() ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+    .join(' ');
+
+const _filler = {
+  'i',
+  'spent',
+  'spend',
+  'paid',
+  'pay',
+  'gave',
+  'give',
+  'bought',
+  'buy',
+  'purchased',
+  'for',
+  'on',
+  'at',
+  'to',
+  'from',
+  'the',
+  'a',
+  'an',
+  'my',
+  'some',
+  'rupees',
+  'rupee',
+  'rs',
+  'and',
+  'add',
+  'expense',
+  'of',
+  'got',
+  'received',
+  'me',
+  'just',
+  'today',
+  'it',
+  'was',
+  'cost',
+  'costs',
+  'worth',
+  'in',
+  'cash',
+  'by',
+  'using',
+  'via',
+  'upi',
+  'gpay',
+  'phonepe',
+  'paytm',
+  'pop',
+  'with',
+  'had',
+  'have',
+  'did',
+  'bucks',
+  'ok',
+  'please',
+  'also',
+  'then',
+};
+
+/// Parses one or more transactions from a sentence.
+List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categorizer}) {
+  now ??= DateTime.now();
+  var s = ' ${input.toLowerCase()} '
+      .replaceAll(RegExp(r'[!?;]'), ' ')
+      .replaceAll(RegExp(r'(?<=\d),(?=\d)'), ',')
+      .replaceAll(RegExp(r'(?<!\d)[.,](?!\d)'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  s = _wordsToNumbers(s);
+  final (date, rest0) = _extractDate(s, now);
+  final rest = rest0.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  // Split "40 for tea and 100 for snacks" into parts that each carry an amount.
+  final parts = <String>[];
+  final pieces = rest.split(RegExp(r'\b(?:and|also|plus|then)\b|,(?!\d)'));
+  var buf = '';
+  for (final p in pieces) {
+    final hasAmt = RegExp(r'\d').hasMatch(p);
+    if (hasAmt && RegExp(r'\d').hasMatch(buf)) {
+      parts.add(buf);
+      buf = p;
+    } else {
+      buf = '$buf and $p';
+    }
+  }
+  parts.add(buf);
+
+  final globalCredit = _creditRe.hasMatch(rest);
+  final out = <VoiceDraft>[];
+  for (final raw in parts) {
+    final part = ' ${raw.trim()} ';
+    final am = _amountRe.allMatches(part).where((m) => m.group(1) != null).toList();
+    if (am.isEmpty) continue;
+    // ignore numbers that are part of names like "7 eleven"? take the largest money-looking one
+    final m = am.first;
+    final amount = double.parse('${m.group(1)!.replaceAll(',', '')}.${m.group(2) ?? '0'}');
+    if (amount <= 0) continue;
+    final text = part.replaceFirst(m.group(0)!, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final isCredit = _creditRe.hasMatch(part) || (globalCredit && parts.length == 1);
+
+    var payee = _phraseAfter(text, isCredit ? 'from' : 'at');
+    if (payee.isEmpty) payee = _phraseAfter(text, isCredit ? 'from' : 'to');
+    var note = _phraseAfter(text, 'for');
+    if (note.isEmpty) note = _phraseAfter(text, 'on');
+    if (note.isEmpty) {
+      // "petrol 500", "tea 40": remaining meaningful words
+      final words = text.split(' ').where((w) => w.isNotEmpty && !_filler.contains(w) && !RegExp(r'^\d').hasMatch(w));
+      final payeeWords = payee.split(' ').toSet();
+      note = words.where((w) => !payeeWords.contains(w) && !_creditRe.hasMatch(w)).take(3).join(' ');
+    }
+    if (isCredit && note.isEmpty && RegExp(r'\bsalary\b').hasMatch(part)) note = 'salary';
+    if (isCredit && RegExp(r'\bsalary\b').hasMatch(part) && payee.isEmpty) payee = 'Salary';
+
+    String? category;
+    final c = categorizer;
+    if (c != null) {
+      for (final w in [...note.split(' '), ...text.split(' ')]) {
+        if (w.length < 2 || _filler.contains(w)) continue;
+        category = c.categoryForNote(w) ?? c.categoryForMerchant(w);
+        if (category != null) break;
+      }
+      category ??= payee.isEmpty ? null : c.categoryForMerchant(payee);
+    }
+    out.add(
+      VoiceDraft(
+        amount: amount,
+        isDebit: !isCredit,
+        payee: payee.isEmpty ? (note.isEmpty ? 'Cash' : _cap(note)) : _cap(payee),
+        note: note.isEmpty ? null : note,
+        date: date,
+        category: category,
+      ),
+    );
+  }
+  return out;
+}

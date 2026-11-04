@@ -1,8 +1,15 @@
-/// Layout-aware bank statement table parser.
+/// Template-independent statement parser.
 ///
 /// Works on positioned words (as extracted from a PDF) instead of plain text,
-/// because statement tables wrap the "Details" column over many lines and
-/// plain text extraction scrambles which line belongs to which row.
+/// because statement tables wrap cells over many lines and plain text
+/// extraction scrambles which line belongs to which row.
+///
+/// Strategy 1 – table: find the header row (Date / Details / Debit / Credit /
+///   Amount / Balance / Type / Status / Remarks / Payee …), derive the real
+///   column extents from the vertical white-space channels of the data, and
+///   group lines into rows anchored on the date column.
+/// Strategy 2 – lines: no usable header; every line that starts with a date
+///   and contains an amount is a transaction, following lines are its details.
 ///
 /// Pure Dart (no Flutter) so it can run in a background isolate and in tests.
 library;
@@ -17,6 +24,9 @@ class PdfWord {
   double get cx => (left + right) / 2;
   double get cy => (top + bottom) / 2;
   double get height => bottom - top;
+  double get width => right - left;
+  PdfWord copyWith({double? left, double? right, String? text}) =>
+      PdfWord(page, left ?? this.left, top, right ?? this.right, bottom, text ?? this.text);
 }
 
 class ParsedRow {
@@ -25,32 +35,63 @@ class ParsedRow {
   final double debit;
   final double credit;
   final double? balance;
-  ParsedRow(this.date, this.narration, this.debit, this.credit, this.balance);
+  // Structured fields when the statement has dedicated columns (UPI apps).
+  final String? payee;
+  final String? upiId;
+  final String? note;
+  final String? ref;
+  ParsedRow(
+    this.date,
+    this.narration,
+    this.debit,
+    this.credit,
+    this.balance, {
+    this.payee,
+    this.upiId,
+    this.note,
+    this.ref,
+  });
   @override
-  String toString() => '$date | $narration | -$debit +$credit = $balance';
+  String toString() =>
+      '${date.toIso8601String().substring(0, 16)} | $narration | -$debit +$credit = $balance'
+      '${payee != null ? ' | payee=$payee' : ''}${upiId != null ? ' | vpa=$upiId' : ''}${note != null ? ' | note=$note' : ''}';
 }
+
+enum SourceKind { bank, upiApp }
 
 class ParseResult {
   final List<ParsedRow> rows;
   final String? accountHint; // e.g. last 4 digits of the account number
-  final String? bankName;
+  final String? bankName; // bank or app name
+  final SourceKind kind;
   final int balanceMismatches;
+  final int skippedFailed;
   final List<String> warnings;
-  ParseResult(this.rows, {this.accountHint, this.bankName, this.balanceMismatches = 0, this.warnings = const []});
+  final String strategy;
+  final List<String> debugLines; // what was read, for troubleshooting
+  ParseResult(
+    this.rows, {
+    this.accountHint,
+    this.bankName,
+    this.kind = SourceKind.bank,
+    this.balanceMismatches = 0,
+    this.skippedFailed = 0,
+    this.warnings = const [],
+    this.strategy = '',
+    this.debugLines = const [],
+  });
+
+  String get accountLabel => kind == SourceKind.upiApp
+      ? (bankName ?? 'UPI app')
+      : '${bankName ?? 'Bank'}${accountHint != null ? ' ••$accountHint' : ''}';
 }
 
-enum _Role { date, details, ref, debit, credit, amount, balance, other }
+// ---------------------------------------------------------------- tokens
 
-class _Col {
-  final _Role role;
-  final double left, right;
-  _Col(this.role, this.left, this.right);
-  double get cx => (left + right) / 2;
-}
-
-final _dateRe = RegExp(r'^(\d{1,2})[\/\-\.](\d{1,2}|[A-Za-z]{3})[\/\-\.](\d{2,4})$');
-final _dateSpacedRe = RegExp(r'^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{2,4})$');
-final _amountRe = RegExp(r'^-?[\d,]+\.\d{1,2}(\s*\(?(Cr|Dr|CR|DR)\)?)?$');
+final _dateRe = RegExp(r'^(\d{1,2})[\/\-\.](\d{1,2}|[A-Za-z]{3,9})[\/\-\.,]?(\d{2,4})$');
+final _isoDateRe = RegExp(r'^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$');
+final _dmyWordsRe = RegExp(r'^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})[,\s]+(\d{2,4})$');
+final _mdyWordsRe = RegExp(r'^([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})$');
 const _months = {
   'jan': 1,
   'feb': 2,
@@ -66,45 +107,128 @@ const _months = {
   'dec': 12,
 };
 
-DateTime? parseDate(String s) {
-  s = s.trim();
-  final m = _dateRe.firstMatch(s) ?? _dateSpacedRe.firstMatch(s);
-  if (m == null) return null;
-  final d = int.parse(m.group(1)!);
-  final mo = int.tryParse(m.group(2)!) ?? _months[m.group(2)!.toLowerCase()];
-  var y = int.parse(m.group(3)!);
-  if (mo == null || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+int? _month(String s) => int.tryParse(s) ?? (s.length >= 3 ? _months[s.substring(0, 3).toLowerCase()] : null);
+
+DateTime? _mk(int y, int? m, int d) {
+  if (m == null || m < 1 || m > 12 || d < 1 || d > 31) return null;
   if (y < 100) y += 2000;
-  return DateTime(y, mo, d);
+  if (y < 1990 || y > 2100) return null;
+  return DateTime(y, m, d);
 }
 
-double? parseAmount(String s) {
-  final t = s.trim();
-  if (!_amountRe.hasMatch(t)) return null;
-  return double.tryParse(t.replaceAll(RegExp(r'[^\d.\-]'), ''));
+/// Parses a date written as one string (may contain spaces, e.g. "05 Oct 2026").
+DateTime? parseDate(String s) {
+  s = s.trim().replaceAll(RegExp(r'\s+'), ' ');
+  var m = _dateRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(3)!), _month(m.group(2)!), int.parse(m.group(1)!));
+  m = _isoDateRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+  m = _dmyWordsRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(3)!), _month(m.group(2)!), int.parse(m.group(1)!));
+  m = _mdyWordsRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(3)!), _month(m.group(1)!), int.parse(m.group(2)!));
+  return null;
 }
 
-_Role _roleOf(String label) {
-  final l = label.toLowerCase();
-  if (l.contains('balance')) return _Role.balance;
-  if (l.contains('debit') || l.contains('withdrawal') || RegExp(r'\bdr\b').hasMatch(l)) return _Role.debit;
-  if (l.contains('credit') || l.contains('deposit') || RegExp(r'\bcr\b').hasMatch(l)) return _Role.credit;
-  if (l.contains('details') ||
-      l.contains('narration') ||
-      l.contains('description') ||
-      l.contains('particulars') ||
-      l.contains('remarks') ||
-      l.contains('transaction')) {
-    return _Role.details;
+final _timeRe = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2})?(\s*[ap]\.?m\.?)?$', caseSensitive: false);
+
+final _amountRe = RegExp(
+  r'^([+\-]?)\s*(?:₹|rs\.?|inr)?\s*([+\-]?)\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(\(?(?:cr|dr)\)?\.?)?$',
+  caseSensitive: false,
+);
+
+class Amount {
+  final double value; // always >= 0
+  final bool? isDebit; // from sign / Dr / Cr marker
+  Amount(this.value, this.isDebit);
+}
+
+/// Parses "1,312.00", "₹50.00", "Rs. 1,312", "-45.00", "150.00 Dr", "+₹15".
+/// Plain integers without a decimal part or currency sign are rejected,
+/// so reference numbers and branch codes are not mistaken for amounts.
+/// With [relaxed] (inside a known amount column) plain integers are accepted too.
+Amount? parseAmountToken(String s, {bool relaxed = false}) {
+  var t = s.trim();
+  // ₹ drawn with a font that lacks the glyph often comes out as "`" or "n"
+  final glyph = RegExp(r'^[`n¹](?=[\d+\-])').firstMatch(t);
+  if (glyph != null) {
+    if (!t.contains('.') && !relaxed) return null;
+    t = '₹${t.substring(1)}';
   }
-  if (l.contains('ref') || l.contains('cheque') || l.contains('chq')) return _Role.ref;
-  if (l.contains('date') || l.contains('dt')) return _Role.date;
-  if (l.contains('amount')) return _Role.amount;
-  return _Role.other;
+  final m = _amountRe.firstMatch(t);
+  if (m == null) return null;
+  final num = m.group(3)!;
+  final hasCurrency = RegExp(r'₹|rs|inr', caseSensitive: false).hasMatch(t);
+  final hasDecimal = num.contains('.');
+  final hasComma = num.contains(',');
+  if (!relaxed && !hasDecimal && !hasCurrency && !hasComma && m.group(4) == null) return null;
+  final v = double.tryParse(num.replaceAll(',', ''));
+  if (v == null) return null;
+  final sign = '${m.group(1)}${m.group(2)}';
+  final suf = (m.group(4) ?? '').toLowerCase();
+  bool? debit;
+  if (sign.contains('-') || suf.contains('dr')) debit = true;
+  if (sign.contains('+') || suf.contains('cr')) debit = false;
+  return Amount(v, debit);
+}
+
+double? parseAmount(String s) => parseAmountToken(s)?.value;
+
+// ---------------------------------------------------------------- words → lines
+
+typedef _Line = List<PdfWord>;
+
+/// Fixes word segmentation from PDF extractors: merges glyph fragments that
+/// touch, splits "words" that contain spaces, and joins a lone ₹ with its number.
+List<PdfWord> normalizeWords(List<PdfWord> words) {
+  final out = <PdfWord>[];
+  for (final line in _groupLines(words.where((w) => w.text.trim().isNotEmpty).toList())) {
+    // 1. split tokens containing whitespace (proportionally by characters)
+    final split = <PdfWord>[];
+    for (final w in line) {
+      final t = w.text.trim();
+      if (!t.contains(RegExp(r'\s'))) {
+        split.add(w.copyWith(text: t));
+        continue;
+      }
+      final n = w.text.length;
+      final cw = w.width / math.max(1, n);
+      for (final m in RegExp(r'\S+').allMatches(w.text)) {
+        split.add(w.copyWith(left: w.left + m.start * cw, right: w.left + m.end * cw, text: m.group(0)));
+      }
+    }
+    // 2. merge touching fragments (per-glyph extraction)
+    final merged = <PdfWord>[];
+    for (final w in split) {
+      if (merged.isNotEmpty) {
+        final p = merged.last;
+        final gap = w.left - p.right;
+        final h = math.max(1.0, math.min(p.height, w.height));
+        if (gap < h * 0.12 && gap > -h * 0.5) {
+          merged[merged.length - 1] = p.copyWith(right: math.max(p.right, w.right), text: p.text + w.text);
+          continue;
+        }
+      }
+      merged.add(w);
+    }
+    // 3. lone currency symbol + number
+    for (var i = 0; i < merged.length; i++) {
+      final w = merged[i];
+      if (i + 1 < merged.length &&
+          RegExp(r'^(₹|rs\.?|inr)$', caseSensitive: false).hasMatch(w.text) &&
+          RegExp(r'^[\d,]+(\.\d+)?$').hasMatch(merged[i + 1].text)) {
+        out.add(w.copyWith(right: merged[i + 1].right, text: '${w.text}${merged[i + 1].text}'));
+        i++;
+        continue;
+      }
+      out.add(w);
+    }
+  }
+  return out;
 }
 
 /// Groups words into visual lines (same page, overlapping vertical span).
-List<List<PdfWord>> _lines(List<PdfWord> words) {
+List<_Line> _groupLines(List<PdfWord> words) {
   final sorted = [...words]
     ..sort((a, b) {
       final c = a.page.compareTo(b.page);
@@ -112,7 +236,7 @@ List<List<PdfWord>> _lines(List<PdfWord> words) {
       final d = a.cy.compareTo(b.cy);
       return d != 0 ? d : a.left.compareTo(b.left);
     });
-  final out = <List<PdfWord>>[];
+  final out = <_Line>[];
   for (final w in sorted) {
     if (out.isNotEmpty) {
       final last = out.last;
@@ -130,295 +254,431 @@ List<List<PdfWord>> _lines(List<PdfWord> words) {
   return out;
 }
 
-/// Finds the table header on a page and derives column positions.
-List<_Col>? _findHeader(List<PdfWord> pageWords) {
-  final bal = pageWords.where((w) => w.text.toLowerCase().contains('balance')).toList();
-  for (final b in bal) {
-    final band = pageWords.where((w) => (w.cy - b.cy).abs() < 22).toList();
-    final labels = band.map((w) => w.text.toLowerCase()).join(' ');
-    final hasDebit = RegExp(r'debit|withdrawal').hasMatch(labels);
-    final hasCredit = RegExp(r'credit|deposit').hasMatch(labels);
-    final hasDate = labels.contains('date') || labels.contains(' dt');
-    if (!(hasDate && (hasDebit || hasCredit || labels.contains('amount')))) continue;
-    // Skip header-band words that are just currency glyphs / blanks.
-    final ws = band.where((w) => w.text.trim().length > 1 || RegExp(r'\w').hasMatch(w.text)).toList()
-      ..sort((a, b) => a.left.compareTo(b.left));
-    // Cluster header words that overlap horizontally (multi-line headers).
-    final clusters = <List<PdfWord>>[];
-    for (final w in ws) {
-      final hit = clusters.where((c) {
-        final l = c.map((e) => e.left).reduce(math.min);
-        final r = c.map((e) => e.right).reduce(math.max);
-        return w.left < r + 3 && w.right > l - 3;
-      }).toList();
-      if (hit.isEmpty) {
-        clusters.add([w]);
-      } else {
-        hit.first.add(w);
-      }
-    }
-    final cols = <_Col>[];
-    for (final c in clusters) {
-      c.sort((a, b) => a.cy != b.cy ? a.cy.compareTo(b.cy) : a.left.compareTo(b.left));
-      final label = c.map((e) => e.text).join(' ');
-      cols.add(_Col(_roleOf(label), c.map((e) => e.left).reduce(math.min), c.map((e) => e.right).reduce(math.max)));
-    }
-    cols.sort((a, b) => a.cx.compareTo(b.cx));
-    // Merge neighbouring clusters with the same non-date role (e.g. "₹" + "Debit").
-    final merged = <_Col>[];
-    for (final c in cols) {
-      if (merged.isNotEmpty && merged.last.role == c.role && c.role != _Role.date) {
-        final p = merged.removeLast();
-        merged.add(_Col(c.role, math.min(p.left, c.left), math.max(p.right, c.right)));
-      } else if (c.role == _Role.other && c.right - c.left < 12) {
-        continue; // stray glyph
-      } else {
-        merged.add(c);
-      }
-    }
-    if (merged.any((c) => c.role == _Role.balance)) {
-      return merged;
+String _lineText(_Line l) => l.map((w) => w.text).join(' ');
+
+final _footerRe = RegExp(
+  r'^(page\s*(no\.?)?\s*:?\s*\d+|\d+\s*(of|/)\s*\d+$|generated on|this is a (computer|system)|\*+\s*end of|please do not)',
+  caseSensitive: false,
+);
+
+/// Finds a date at the start of [ws] (single token or up to 3 tokens).
+(DateTime, int)? _dateAt(List<PdfWord> ws, int i) {
+  for (var n = 1; n <= 3 && i + n <= ws.length; n++) {
+    final d = parseDate(ws.sublist(i, i + n).map((w) => w.text).join(' '));
+    if (d != null) return (d, n);
+  }
+  return null;
+}
+
+final _partialDmy = RegExp(r'^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})$');
+final _partialMdy = RegExp(r'^([A-Za-z]{3,9})\s+(\d{1,2}),?$');
+final _partialNum = RegExp(r'^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.]?$');
+
+/// A date wrapped over two lines: "1 Oct" + "2026", "01/10/" + "2026".
+DateTime? _splitDate(List<PdfWord> ws, List<PdfWord> next) {
+  if (next.isEmpty) return null;
+  final y = RegExp(r'^(\d{4})$').firstMatch(next.first.text);
+  if (y == null) return null;
+  final year = int.parse(y.group(1)!);
+  for (var i = 0; i < math.min(3, ws.length); i++) {
+    for (var n = 1; n <= 2 && i + n <= ws.length; n++) {
+      final t = ws.sublist(i, i + n).map((w) => w.text).join(' ');
+      var m = _partialDmy.firstMatch(t);
+      if (m != null) return _mk(year, _month(m.group(2)!), int.parse(m.group(1)!));
+      m = _partialMdy.firstMatch(t);
+      if (m != null) return _mk(year, _month(m.group(1)!), int.parse(m.group(2)!));
+      m = _partialNum.firstMatch(t);
+      if (m != null) return _mk(year, int.parse(m.group(2)!), int.parse(m.group(1)!));
     }
   }
   return null;
 }
 
-class _HeaderInfo {
-  final List<_Col> cols;
-  final double bottom; // y below which data starts
-  _HeaderInfo(this.cols, this.bottom);
+// ---------------------------------------------------------------- roles
+
+enum Role {
+  date,
+  time,
+  details,
+  ref,
+  debit,
+  credit,
+  amount,
+  balance,
+  type,
+  status,
+  payee,
+  payer,
+  payeeVpa,
+  payerVpa,
+  remarks,
+  other,
 }
 
-ParseResult parseStatementWords(List<PdfWord> words) {
-  final warnings = <String>[];
-  final pages = <int, List<PdfWord>>{};
-  for (final w in words) {
-    if (w.text.trim().isEmpty) continue;
-    pages.putIfAbsent(w.page, () => []).add(w);
-  }
-  final pageIdx = pages.keys.toList()..sort();
+Role roleOf(String label) {
+  final l = ' ${label.toLowerCase().replaceAll(RegExp(r'[^a-z/ ]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim()} ';
+  bool has(String p) => RegExp(p).hasMatch(l);
+  if (has(r'balance')) return Role.balance;
+  if (has(r'remark|\bnote|message|comment|purpose|description of payment')) return Role.remarks;
+  if (has(r'status')) return Role.status;
+  if (has(r'payer.*(vpa|upi)|(from|sender).*(vpa|upi)')) return Role.payerVpa;
+  if (has(r'(payee|to|receiver|beneficiary).*(vpa|upi)|\bvpa\b|upi id')) return Role.payeeVpa;
+  if (has(r'dr\s*/\s*cr|cr\s*/\s*dr|\btype\b|debit\s*/\s*credit|credit\s*/\s*debit')) return Role.type;
+  if (has(r'withdrawal|\bdebit|\bdr\b|paid out|money out')) return Role.debit;
+  if (has(r'deposit|\bcredit|\bcr\b|paid in|money in')) return Role.credit;
+  if (has(r'payer|\bfrom\b|sender')) return Role.payer;
+  if (has(r'payee|beneficiary|merchant|paid to|\bname\b|\bto\b|counterparty')) return Role.payee;
+  if (has(r'details|narration|description|particulars|transaction')) return Role.details;
+  if (has(r'\bref|cheque|\bchq|\butr\b|txn id|transaction id|reference')) return Role.ref;
+  if (has(r'date|\bdt\b')) return Role.date;
+  if (has(r'\btime\b')) return Role.time;
+  if (has(r'amount|\bamt\b')) return Role.amount;
+  return Role.other;
+}
 
-  // ---- Statement meta (account / bank) from all text.
-  final allText = _lines(words).map((l) => l.map((w) => w.text).join(' ')).join('\n');
-  String? accountHint;
+const _headerWords = [
+  'date',
+  'details',
+  'narration',
+  'description',
+  'particulars',
+  'debit',
+  'credit',
+  'withdrawal',
+  'deposit',
+  'balance',
+  'amount',
+  'remarks',
+  'status',
+  'type',
+  'payee',
+  'payer',
+  'vpa',
+  'ref',
+  'cheque',
+  'transaction',
+];
+
+class _Col {
+  final Role role;
+  final double left, right;
+  final String label;
+  _Col(this.role, this.left, this.right, this.label);
+  double get cx => (left + right) / 2;
+}
+
+class _Header {
+  final List<_Col> cols;
+  final double top, bottom;
+  _Header(this.cols, this.top, this.bottom);
+}
+
+/// Looks for a table header on one page.
+_Header? _findHeader(List<_Line> lines) {
+  for (final line in lines) {
+    final h = line.map((w) => w.height).reduce(math.max);
+    // neighbouring lines of a multi-line header – never data lines (dates / amounts)
+    final band = <PdfWord>[
+      ...line,
+      for (final l in lines)
+        if (!identical(l, line) &&
+            (l.first.cy - line.first.cy).abs() <= math.max(22, h * 2.4) &&
+            !l.any((w) => parseAmountToken(w.text) != null || parseDate(w.text) != null))
+          ...l,
+    ];
+    final text = band.map((w) => w.text.toLowerCase()).join(' ');
+    final hits = _headerWords.where((k) => text.contains(k)).length;
+    final hasDate = text.contains('date') || RegExp(r'\bdt\b').hasMatch(text);
+    final hasMoney = RegExp(r'debit|credit|withdrawal|deposit|amount|balance').hasMatch(text);
+    // the header line itself must contain header words (not data)
+    final own = _lineText(line).toLowerCase();
+    if (!(hasDate && hasMoney && hits >= 3)) continue;
+    if (!_headerWords.any(own.contains)) continue;
+    if (line.any((w) => parseAmountToken(w.text) != null)) continue;
+
+    // Cluster header words that overlap horizontally (multi-line headers).
+    final ws = band.where((w) => RegExp(r'[A-Za-z]{2,}').hasMatch(w.text)).toList()
+      ..sort((a, b) => a.left.compareTo(b.left));
+    final clusters = <List<PdfWord>>[];
+    for (final w in ws) {
+      List<PdfWord>? hit;
+      for (final c in clusters) {
+        final l = c.map((e) => e.left).reduce(math.min);
+        final r = c.map((e) => e.right).reduce(math.max);
+        final sameLine = c.any((e) => (e.cy - w.cy).abs() < w.height * 0.5);
+        // same line: words of one label are close; other line: horizontal overlap
+        final close = sameLine ? w.left - r < w.height * 0.6 : (w.left < r + 2 && w.right > l - 2);
+        if (close) {
+          hit = c;
+          break;
+        }
+      }
+      if (hit == null) {
+        clusters.add([w]);
+      } else {
+        hit.add(w);
+      }
+    }
+    final cols = <_Col>[];
+    for (final c in clusters) {
+      c.sort((a, b) => (a.cy - b.cy).abs() > 2 ? a.cy.compareTo(b.cy) : a.left.compareTo(b.left));
+      final label = c.map((e) => e.text).join(' ');
+      cols.add(
+        _Col(roleOf(label), c.map((e) => e.left).reduce(math.min), c.map((e) => e.right).reduce(math.max), label),
+      );
+    }
+    cols.sort((a, b) => a.cx.compareTo(b.cx));
+    final roles = cols.map((c) => c.role).toSet();
+    final moneyCols = roles.intersection({Role.debit, Role.credit, Role.amount, Role.balance});
+    if (!roles.contains(Role.date) || moneyCols.isEmpty) continue;
+    return _Header(cols, band.map((w) => w.top).reduce(math.min), band.map((w) => w.bottom).reduce(math.max));
+  }
+  return null;
+}
+
+/// Column extents from vertical white-space channels in the data.
+List<(double, double)> _segments(List<_Line> body) {
+  if (body.isEmpty) return const [];
+  final maxX = body.expand((l) => l).map((w) => w.right).reduce(math.max).ceil() + 2;
+  final cover = List<int>.filled(maxX + 1, 0);
+  for (final l in body) {
+    final seen = List<bool>.filled(maxX + 1, false);
+    for (final w in l) {
+      for (var x = w.left.floor(); x <= w.right.ceil() && x <= maxX; x++) {
+        if (x >= 0) seen[x] = true;
+      }
+    }
+    for (var x = 0; x <= maxX; x++) {
+      if (seen[x]) cover[x]++;
+    }
+  }
+  final thr = (body.length * 0.03).floor();
+  final segs = <(double, double)>[];
+  int? start;
+  for (var x = 0; x <= maxX; x++) {
+    final on = cover[x] > thr;
+    if (on && start == null) start = x;
+    if (!on && start != null) {
+      segs.add((start.toDouble(), x.toDouble()));
+      start = null;
+    }
+  }
+  if (start != null) segs.add((start.toDouble(), maxX.toDouble()));
+  return segs;
+}
+
+// ---------------------------------------------------------------- main entry
+
+ParseResult parseStatementWords(List<PdfWord> rawWords) {
+  final words = normalizeWords(rawWords);
+  final lines = _groupLines(words);
+  final debug = <String>[
+    for (final l in lines.take(400))
+      'p${l.first.page + 1} ${l.first.left.round()},${l.first.cy.round()}: ${_lineText(l)}',
+  ];
+  final allText = lines.map(_lineText).join('\n');
+  final meta = _meta(allText);
+
+  final table = _tableStrategy(lines);
+  final lineRes = _lineStrategy(lines);
+  _Result best;
+  if (table == null || table.rows.isEmpty) {
+    best = lineRes;
+  } else if (lineRes.rows.length > table.rows.length * 1.3 && lineRes.mismatches <= table.mismatches) {
+    best = lineRes;
+  } else {
+    best = table;
+  }
+
+  // No running balance => not a bank account statement (UPI app / wallet export),
+  // whose payments also appear in the bank statement.
+  final kind = best.upiColumns || !best.hasBalance ? SourceKind.upiApp : SourceKind.bank;
+  final warnings = <String>[];
+  if (best.rows.isEmpty) {
+    warnings.add(
+      words.isEmpty ? 'No text found in this PDF – it may be a scanned image.' : 'No transactions found in this PDF.',
+    );
+  }
+  if (best.mismatches > 0) {
+    warnings.add('${best.mismatches} row(s) did not match the running balance – please review them.');
+  }
+  if (best.failed > 0) warnings.add('${best.failed} failed/pending payment(s) were skipped.');
+  return ParseResult(
+    best.rows,
+    accountHint: meta.account,
+    bankName: kind == SourceKind.upiApp ? (meta.app ?? 'UPI app') : meta.bank,
+    kind: kind,
+    balanceMismatches: best.mismatches,
+    skippedFailed: best.failed,
+    warnings: warnings,
+    strategy: best.name,
+    debugLines: [
+      'strategy: ${best.name} · rows: ${best.rows.length} (table ${table?.rows.length ?? '-'}, lines ${lineRes.rows.length})',
+      if (table != null) 'columns: ${table.columns}',
+      'words: ${words.length} · lines: ${lines.length}',
+      ...debug,
+    ],
+  );
+}
+
+class _Meta {
+  final String? account, bank, app;
+  _Meta(this.account, this.bank, this.app);
+}
+
+_Meta _meta(String allText) {
+  String? account;
   final acc = RegExp(
     r'(?:account|a/c|ac)\s*(?:no|number|num)?\.?\s*:?\s*([X\*\d][X\*\d\s-]{5,})',
     caseSensitive: false,
   ).firstMatch(allText);
   if (acc != null) {
     final digits = acc.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
-    if (digits.length >= 4) accountHint = digits.substring(digits.length - 4);
+    if (digits.length >= 4) account = digits.substring(digits.length - 4);
   }
-  String? bankName;
   final lower = allText.toLowerCase();
+  String? bank;
   const banks = {
     'state bank of india': 'SBI',
     'hdfc bank': 'HDFC',
     'icici bank': 'ICICI',
     'axis bank': 'Axis',
-    'kotak': 'Kotak',
+    'kotak mahindra': 'Kotak',
     'bank of baroda': 'BoB',
     'canara bank': 'Canara',
     'punjab national': 'PNB',
     'union bank': 'Union',
     'yes bank': 'Yes',
-    'idfc': 'IDFC',
+    'idfc first': 'IDFC',
     'indusind': 'IndusInd',
     'federal bank': 'Federal',
+    'bank of india': 'BOI',
+    'indian bank': 'Indian Bank',
+    'au small finance': 'AU',
   };
   for (final e in banks.entries) {
     if (lower.contains(e.key)) {
-      bankName = e.value;
+      bank = e.value;
       break;
     }
   }
-  if (bankName == null && RegExp(r'\bsbi\b|sbin0').hasMatch(lower)) bankName = 'SBI';
-
-  // ---- Per page: anchors (transaction dates), amounts, detail lines.
-  _HeaderInfo? header;
-  final anchors = <_Anchor>[];
-  final detailLinesByPage = <int, List<_DLine>>{};
-  final pendingAmounts = <_Amt>[];
-
-  for (final p in pageIdx) {
-    final pw = pages[p]!;
-    final cols = _findHeader(pw);
-    double top = -1;
-    if (cols != null) {
-      final balWord = pw.firstWhere(
-        (w) =>
-            w.text.toLowerCase().contains('balance') && w.left <= cols.last.right + 1 && w.right >= cols.first.left - 1,
-      );
-      final headerBand = pw.where((w) => (w.cy - balWord.cy).abs() < 22);
-      top = headerBand.map((w) => w.bottom).reduce(math.max);
-      header = _HeaderInfo(cols, top);
-    } else if (header == null) {
-      continue; // no table yet (cover page etc.)
-    }
-    final cols2 = header.cols;
-    final detailsCol = cols2.firstWhere(
-      (c) => c.role == _Role.details,
-      orElse: () => cols2.firstWhere((c) => c.role == _Role.other, orElse: () => cols2[cols2.length ~/ 2]),
-    );
-    final di = cols2.indexOf(detailsCol);
-    // Details region: from right edge of the date columns before it, up to the
-    // midpoint between its centre and the next column's centre.
-    final detailsRightBound = di + 1 < cols2.length ? (detailsCol.cx + cols2[di + 1].cx) / 2 : double.infinity;
-    final dateCols = cols2.sublist(0, di).where((c) => c.role == _Role.date).toList();
-    final dateRightBound = dateCols.isEmpty ? detailsCol.left - 4 : dateCols.last.right;
-
-    final body = pw.where((w) => w.top > top).toList();
-    final lines = _lines(body);
-    final dlines = <_DLine>[];
-    for (final line in lines) {
-      final text = line.map((w) => w.text).join(' ').trim();
-      if (RegExp(r'^page\s*(no\.?)?\s*:?\s*\d+', caseSensitive: false).hasMatch(text)) continue;
-
-      // Dates on the far left = transaction anchors.
-      DateTime? date;
-      final used = <PdfWord>{};
-      for (var i = 0; i < line.length && date == null; i++) {
-        final w = line[i];
-        if (w.cx >= detailsCol.left) break;
-        date = parseDate(w.text);
-        if (date != null) {
-          used.add(w);
-        } else if (i + 2 < line.length) {
-          date = parseDate(line.sublist(i, i + 3).map((x) => x.text).join(' '));
-          if (date != null) used.addAll(line.sublist(i, i + 3));
-        }
-      }
-      // Other date words left of details (value/post date) are not details.
-      for (final w in line) {
-        if (w.cx < detailsCol.left && parseDate(w.text) != null) used.add(w);
-      }
-
-      final dWords = line
-          .where((w) => !used.contains(w) && w.cx >= dateRightBound && w.left < detailsRightBound)
-          .toList();
-      final aWords = line.where((w) => w.left >= detailsRightBound).toList();
-
-      if (date != null) {
-        anchors.add(_Anchor(p, line.first.cy, date, line.first.height));
-      }
-      if (dWords.isNotEmpty) {
-        dlines.add(
-          _DLine(
-            p,
-            dWords.first.cy,
-            dWords.first.height,
-            dWords.map((w) => w.left).reduce(math.min),
-            dWords.map((w) => w.right).reduce(math.max),
-            dWords.map((w) => w.text).join(' '),
-          ),
-        );
-      }
-      for (final w in aWords) {
-        final amt = parseAmount(w.text);
-        if (amt == null) continue;
-        // nearest amount-ish column by centre
-        _Col? best;
-        for (final c in cols2) {
-          if (c.role == _Role.details || c.role == _Role.date || c.role == _Role.other) continue;
-          if (best == null || (c.cx - w.cx).abs() < (best.cx - w.cx).abs()) best = c;
-        }
-        if (best == null) continue;
-        final isDrSuffix = RegExp(r'dr\)?$', caseSensitive: false).hasMatch(w.text.trim());
-        pendingAmounts.add(_Amt(p, w.cy, best.role, amt, isDrSuffix));
-      }
-    }
-    detailLinesByPage[p] = dlines;
-  }
-
-  // ---- Attach amounts to nearest anchor on the same page.
-  for (final a in pendingAmounts) {
-    _Anchor? best;
-    for (final an in anchors) {
-      if (an.page != a.page) continue;
-      if (best == null || (an.cy - a.cy).abs() < (best.cy - a.cy).abs()) best = an;
-    }
-    if (best == null || (best.cy - a.cy).abs() > best.h * 3) continue;
-    switch (a.role) {
-      case _Role.debit:
-        best.debit ??= a.value.abs();
-      case _Role.credit:
-        best.credit ??= a.value.abs();
-      case _Role.balance:
-        best.balance ??= a.drSuffix ? -a.value : a.value;
-      case _Role.amount:
-        best.amount ??= a.value;
-        best.amountDr = a.drSuffix || a.value < 0;
-      default:
-        break;
+  if (bank == null && RegExp(r'\bsbi\b|sbin0').hasMatch(lower)) bank = 'SBI';
+  String? app;
+  const apps = {
+    'pop upi': 'POP UPI',
+    'phonepe': 'PhonePe',
+    'google pay': 'Google Pay',
+    'gpay': 'Google Pay',
+    'paytm': 'Paytm',
+    'bhim': 'BHIM',
+    'cred': 'CRED',
+    'amazon pay': 'Amazon Pay',
+    'mobikwik': 'MobiKwik',
+    'navi': 'Navi',
+    'super.money': 'super.money',
+  };
+  final head = lower.length > 600 ? lower.substring(0, 600) : lower; // app name is in the title
+  for (final e in apps.entries) {
+    if (RegExp('\\b${RegExp.escape(e.key)}\\b').hasMatch(head)) {
+      app = e.value;
+      break;
     }
   }
+  return _Meta(account, bank, app);
+}
 
-  // ---- Assign detail lines to anchors.
-  final allDLines = <double>[];
-  for (final l in detailLinesByPage.values) {
-    for (var i = 1; i < l.length; i++) {
-      allDLines.add(l[i].cy - l[i - 1].cy);
+class _Result {
+  final String name;
+  final List<ParsedRow> rows;
+  final int mismatches, failed;
+  final bool hasBalance, upiColumns;
+  final String columns;
+  _Result(
+    this.name,
+    this.rows,
+    this.mismatches,
+    this.failed, {
+    this.hasBalance = false,
+    this.upiColumns = false,
+    this.columns = '',
+  });
+}
+
+// ---------------------------------------------------------------- row partitioning
+
+final _prefixRe = RegExp(
+  r'^(WDL|DEP|TO |BY |ATM|CSH|CASH|NEFT|IMPS|RTGS|INB|DEBIT|CREDIT|REV|INT|UPI|POS|ACH|NACH|ECS|CHQ|CLG|SBI|BULK|PAID|RECEIVED|SENT)',
+  caseSensitive: false,
+);
+
+class _Anchor {
+  final int page;
+  final int lineIdx; // index into page lines
+  final DateTime date;
+  final lines = <_Line>[];
+  _Anchor(this.page, this.lineIdx, this.date);
+}
+
+/// Splits the lines of each page among the date anchors on that page.
+/// Lines between two anchors are split at the biggest vertical gap.
+void _partition(Map<int, List<_Line>> pageLines, List<_Anchor> anchors, String Function(_Line) prefixText) {
+  final gaps = <double>[];
+  for (final ls in pageLines.values) {
+    for (var i = 1; i < ls.length; i++) {
+      gaps.add(ls[i].first.cy - ls[i - 1].first.cy);
     }
   }
-  allDLines.sort();
-  final medianGap = allDLines.isEmpty ? 10.0 : allDLines[allDLines.length ~/ 2];
-
-  final prefixRe = RegExp(
-    r'^(WDL|DEP|TO |BY |ATM|CSH|CASH|NEFT|IMPS|RTGS|INB|DEBIT|CREDIT|REV|INT|UPI|POS|ACH|NACH|ECS|CHQ|CLG|SBI|BULK)',
-    caseSensitive: false,
-  );
-
-  for (final p in detailLinesByPage.keys) {
-    final dl = detailLinesByPage[p]!;
-    final pa = anchors.where((a) => a.page == p).toList()..sort((a, b) => a.cy.compareTo(b.cy));
+  gaps.sort();
+  final median = gaps.isEmpty ? 10.0 : gaps[gaps.length ~/ 2];
+  final pages = pageLines.keys.toList()..sort();
+  for (final p in pages) {
+    final dl = pageLines[p]!;
+    final pa = anchors.where((a) => a.page == p).toList()..sort((a, b) => a.lineIdx.compareTo(b.lineIdx));
     if (dl.isEmpty) continue;
+    final prevAnchors = anchors.where((a) => a.page < p).toList();
     if (pa.isEmpty) {
-      // whole page of continuation (rare) -> previous anchor
-      final prev = anchors.where((a) => a.page < p).toList();
-      if (prev.isNotEmpty) prev.last.lines.addAll(dl);
+      // whole page of continuation lines: attach up to the first big gap
+      if (prevAnchors.isNotEmpty) {
+        var end = 1;
+        while (end < dl.length && dl[end].first.cy - dl[end - 1].first.cy < median * 2.5) {
+          end++;
+        }
+        prevAnchors.last.lines.addAll(dl.sublist(0, end));
+      }
       continue;
     }
-    int nearest(double y) {
-      var bi = 0;
-      for (var i = 1; i < dl.length; i++) {
-        if ((dl[i].cy - y).abs() < (dl[bi].cy - y).abs()) bi = i;
-      }
-      return bi;
-    }
-
-    final idx = pa.map((a) => nearest(a.cy)).toList();
     double score(int s) {
-      // s = index of the first line of the next group
-      final gap = dl[s].cy - dl[s - 1].cy;
-      return gap + (prefixRe.hasMatch(dl[s].text) ? medianGap * 0.6 : 0);
+      final gap = dl[s].first.cy - dl[s - 1].first.cy;
+      return gap + (_prefixRe.hasMatch(prefixText(dl[s])) ? median * 0.6 : 0);
     }
 
-    // Lines before the first anchor's line: maybe continuation of the previous page's last row.
     var start = 0;
-    if (idx[0] > 0) {
-      final prevAnchors = anchors.where((a) => a.page < p).toList();
+    if (pa[0].lineIdx > 0) {
       if (prevAnchors.isNotEmpty) {
         var bestS = 0;
-        var bestScore = medianGap * 1.25; // only split if there's a clear row break
-        for (var s = 1; s <= idx[0]; s++) {
+        var bestScore = median * 1.25;
+        for (var s = 1; s <= pa[0].lineIdx; s++) {
           final sc = score(s);
           if (sc > bestScore) {
             bestScore = sc;
             bestS = s;
           }
         }
-        // If the very first line looks like a fresh transaction, nothing continues.
-        if (prefixRe.hasMatch(dl[0].text)) bestS = 0;
+        if (_prefixRe.hasMatch(prefixText(dl[0]))) bestS = 0;
         prevAnchors.last.lines.addAll(dl.sublist(0, bestS));
         start = bestS;
+      }
+      // lines above the first anchor that are far away are not part of it
+      while (start < pa[0].lineIdx && dl[pa[0].lineIdx].first.cy - dl[start].first.cy > median * 4) {
+        start++;
       }
     }
     for (var i = 0; i < pa.length; i++) {
       int end;
       if (i + 1 < pa.length) {
-        var lo = idx[i] + 1, hi = idx[i + 1];
+        final lo = pa[i].lineIdx + 1, hi = pa[i + 1].lineIdx;
         if (hi < lo) {
-          end = lo; // two anchors share a line; give it to the first
+          end = lo;
         } else {
           var bestS = hi;
           var bestScore = -1.0;
@@ -432,9 +692,8 @@ ParseResult parseStatementWords(List<PdfWord> words) {
           end = bestS;
         }
       } else {
-        // last anchor on the page: take following lines until a big gap (footer)
-        end = idx[i] + 1;
-        while (end < dl.length && dl[end].cy - dl[end - 1].cy < medianGap * 2.5) {
+        end = pa[i].lineIdx + 1;
+        while (end < dl.length && dl[end].first.cy - dl[end - 1].first.cy < median * 2.5) {
           end++;
         }
       }
@@ -442,104 +701,430 @@ ParseResult parseStatementWords(List<PdfWord> words) {
       start = math.max(start, end);
     }
   }
-
-  // ---- Build rows.
-  anchors.sort((a, b) => a.page != b.page ? a.page.compareTo(b.page) : a.cy.compareTo(b.cy));
-  final rows = <ParsedRow>[];
-  double? prevBal;
-  var mismatches = 0;
-  for (final a in anchors) {
-    var debit = a.debit ?? 0, credit = a.credit ?? 0;
-    if (a.amount != null) {
-      if (a.amountDr) {
-        debit = a.amount!.abs();
-      } else {
-        credit = a.amount!.abs();
-      }
-    }
-    final narr = _joinLines(a.lines);
-    if (debit == 0 && credit == 0) {
-      // derive from balance movement if possible
-      if (prevBal != null && a.balance != null) {
-        final d = a.balance! - prevBal;
-        if (d < 0) {
-          debit = -d;
-        } else {
-          credit = d;
-        }
-      }
-      if (debit == 0 && credit == 0) {
-        // Not a transaction row (e.g. opening balance / "B/F" line).
-        if (a.balance != null) prevBal = a.balance;
-        continue;
-      }
-    }
-    if (a.amount != null && !a.amountDr && prevBal != null && a.balance != null) {
-      // single "amount" column without Dr/Cr marker: use balance direction
-      if ((prevBal - a.amount! - a.balance!).abs() < 0.01) {
-        debit = a.amount!.abs();
-        credit = 0;
-      }
-    }
-    if (prevBal != null && a.balance != null) {
-      if ((prevBal - debit + credit - a.balance!).abs() > 0.05) mismatches++;
-    }
-    if (a.balance != null) prevBal = a.balance;
-    rows.add(ParsedRow(a.date, narr, _r2(debit), _r2(credit), a.balance));
-  }
-  if (rows.isEmpty) warnings.add('No transactions found. Is this a bank statement PDF?');
-  if (mismatches > 0) {
-    warnings.add('$mismatches row(s) did not match the running balance – please review them.');
-  }
-  return ParseResult(
-    rows,
-    accountHint: accountHint,
-    bankName: bankName,
-    balanceMismatches: mismatches,
-    warnings: warnings,
-  );
 }
 
-double _r2(double v) => (v * 100).roundToDouble() / 100;
-
-String _joinLines(List<_DLine> lines) {
-  if (lines.isEmpty) return '';
-  final maxRight = lines.map((l) => l.right).reduce(math.max);
-  final buf = StringBuffer(lines.first.text);
-  for (var i = 1; i < lines.length; i++) {
-    final prev = lines[i - 1];
-    final charW = prev.text.isEmpty ? 4.0 : (prev.right - prev.left) / prev.text.length;
-    // A line that reaches (almost) the column edge was hard-wrapped mid-word.
-    final hardWrap = maxRight - prev.right < charW * 2.5 && !prev.text.endsWith(' ');
-    buf.write(hardWrap ? '' : ' ');
-    buf.write(lines[i].text);
+/// Joins wrapped cell lines: no space where a line was hard-wrapped mid-word.
+String _joinWrapped(List<List<PdfWord>> lines, double maxRight) {
+  final buf = StringBuffer();
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i];
+    final text = l.map((w) => w.text).join(' ');
+    if (i > 0) {
+      final prev = lines[i - 1];
+      final pt = prev.map((w) => w.text).join(' ');
+      final pr = prev.last.right;
+      final charW = pt.isEmpty ? 4.0 : (pr - prev.first.left) / pt.length;
+      // centred cell text (lines start at different x) wraps at spaces only
+      final leftAligned = (l.first.left - prev.first.left).abs() < charW;
+      // "BAKERY" + "Transaction": a new capitalised word, not a split one
+      final newWord = RegExp(r'[A-Z]$').hasMatch(pt) && RegExp(r'^[A-Z][a-z]').hasMatch(text);
+      final hardWrap = leftAligned && !newWord && maxRight - pr < charW * 2.5 && !pt.endsWith(' ');
+      if (!hardWrap) buf.write(' ');
+    }
+    buf.write(text);
   }
   return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
-class _Anchor {
-  final int page;
-  final double cy;
-  final DateTime date;
-  final double h;
-  double? debit, credit, balance, amount;
-  bool amountDr = false;
-  final lines = <_DLine>[];
-  _Anchor(this.page, this.cy, this.date, this.h);
+String? _clean(String? s) {
+  if (s == null) return null;
+  final t = s.replaceAll(RegExp(r'(\.{2,}|…|···|⋯|·{2,})\s*$'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  return t.isEmpty || t == '-' || t.toLowerCase() == 'na' ? null : t;
 }
 
-class _DLine {
-  final int page;
-  final double cy, h, left, right;
-  final String text;
-  _DLine(this.page, this.cy, this.h, this.left, this.right, this.text);
+final _failedRe = RegExp(
+  r'fail|declin|reject|pending|cancel|expired|revers|unsuccess|timed? ?out',
+  caseSensitive: false,
+);
+final _debitWordRe = RegExp(
+  r'\b(send|sent|paid|pay|debit(ed)?|dr|withdraw\w*|purchase|out|transfer to|to)\b',
+  caseSensitive: false,
+);
+final _creditWordRe = RegExp(
+  r'\b(receiv\w*|credit(ed)?|cr|deposit\w*|refund\w*|cashback|collect\w*|in|from|added)\b',
+  caseSensitive: false,
+);
+
+bool? _directionFromText(String t) {
+  final s = t.toLowerCase();
+  if (RegExp(r'received from|money received|credited|\bcr\b|refund|cashback|deposit|\bdep\b|upi/cr/').hasMatch(s)) {
+    return false;
+  }
+  if (RegExp(r'paid to|sent to|money sent|debited|\bdr\b|withdraw|purchase|\bwdl\b|upi/dr/').hasMatch(s)) return true;
+  return null;
 }
 
-class _Amt {
-  final int page;
-  final double cy;
-  final _Role role;
-  final double value;
-  final bool drSuffix;
-  _Amt(this.page, this.cy, this.role, this.value, this.drSuffix);
+int _countMismatches(List<ParsedRow> rows) {
+  var mism = 0;
+  double? prev;
+  for (final r in rows) {
+    if (prev != null && r.balance != null && (prev - r.debit + r.credit - r.balance!).abs() > 0.05) mism++;
+    if (r.balance != null) prev = r.balance;
+  }
+  return mism;
 }
+
+/// Statements listed newest-first: running balance only checks out in reverse.
+List<ParsedRow> _chronological(List<ParsedRow> rows) {
+  if (rows.length < 2) return rows;
+  final first = rows.first.date, last = rows.last.date;
+  if (first.isAfter(last)) return rows.reversed.toList();
+  return rows;
+}
+
+// ---------------------------------------------------------------- strategy 1: table
+
+_Result? _tableStrategy(List<_Line> lines) {
+  final byPage = <int, List<_Line>>{};
+  for (final l in lines) {
+    byPage.putIfAbsent(l.first.page, () => []).add(l);
+  }
+  final pages = byPage.keys.toList()..sort();
+  _Header? header;
+  final bodyByPage = <int, List<_Line>>{};
+  final anchors = <_Anchor>[];
+  final roleOfWord = <PdfWord, Role>{};
+  final roleMaxRight = <Role, double>{};
+  String columns = '';
+
+  for (final p in pages) {
+    final pl = byPage[p]!;
+    final h = _findHeader(pl);
+    if (h != null) header = h;
+    if (header == null) continue;
+    final cols = header.cols;
+    if (h != null) columns = cols.map((c) => '${c.label}=${c.role.name}').join(', ');
+    final body = pl
+        .where((l) => h == null || l.first.top > h.bottom - 1)
+        .where((l) => !_footerRe.hasMatch(_lineText(l).trim()))
+        .where((l) {
+          // repeated header on pages where detection failed
+          final t = _lineText(l).toLowerCase();
+          return _headerWords.where(t.contains).length < 3 || l.any((w) => parseAmountToken(w.text) != null);
+        })
+        .toList();
+    if (body.isEmpty) continue;
+    final segs = _segments(body);
+    Role roleFor(PdfWord w) {
+      (double, double)? seg;
+      for (final s in segs) {
+        if (w.cx >= s.$1 - 0.5 && w.cx <= s.$2 + 0.5) {
+          seg = s;
+          break;
+        }
+      }
+      var cands = cols;
+      final sg = seg;
+      if (sg != null) {
+        final inSeg = cols.where((c) => c.cx >= sg.$1 - 8 && c.cx <= sg.$2 + 8).toList();
+        if (inSeg.isNotEmpty) cands = inSeg;
+      }
+      var best = cands.first;
+      for (final c in cands) {
+        if ((c.cx - w.cx).abs() < (best.cx - w.cx).abs()) best = c;
+      }
+      // a column whose segment holds no header: use the nearest header to the segment
+      if (sg != null && !cols.any((c) => c.cx >= sg.$1 - 8 && c.cx <= sg.$2 + 8)) {
+        final sc = (sg.$1 + sg.$2) / 2;
+        for (final c in cols) {
+          if ((c.cx - sc).abs() < (best.cx - sc).abs()) best = c;
+        }
+      }
+      return best.role;
+    }
+
+    for (final l in body) {
+      for (final w in l) {
+        final r = roleFor(w);
+        roleOfWord[w] = r;
+        roleMaxRight[r] = math.max(roleMaxRight[r] ?? 0, w.right);
+      }
+    }
+    bodyByPage[p] = body;
+    // anchors: date in the first date column
+    // first date column only (value/post date columns repeat the date)
+    final dateCols = cols.where((c) => c.role == Role.date).toList();
+    final firstDate = dateCols.isEmpty ? null : dateCols.first;
+    List<PdfWord> dateWords(_Line l) {
+      final ws = l.where((w) => roleOfWord[w] == Role.date).toList();
+      if (dateCols.length < 2 || firstDate == null) return ws;
+      // keep words closer to the first date column than to the others
+      return ws.where((w) {
+        var best = dateCols.first;
+        for (final c in dateCols) {
+          if ((c.cx - w.cx).abs() < (best.cx - w.cx).abs()) best = c;
+        }
+        return identical(best, firstDate);
+      }).toList();
+    }
+
+    for (var i = 0; i < body.length; i++) {
+      final ws = dateWords(body[i]);
+      DateTime? d;
+      for (var j = 0; j < ws.length && d == null; j++) {
+        d = _dateAt(ws, j)?.$1;
+      }
+      if (d == null && i + 1 < body.length) d = _splitDate(ws, dateWords(body[i + 1]));
+      if (d != null) anchors.add(_Anchor(p, i, d));
+    }
+  }
+  if (header == null) return null;
+  _partition(bodyByPage, anchors, (l) => l.where((w) => roleOfWord[w] == Role.details).map((w) => w.text).join(' '));
+  anchors.sort((a, b) => a.page != b.page ? a.page.compareTo(b.page) : a.lineIdx.compareTo(b.lineIdx));
+
+  final roles = header.cols.map((c) => c.role).toSet();
+  final upiColumns = roles.contains(Role.payeeVpa) || roles.contains(Role.payerVpa);
+  final rows = <ParsedRow>[];
+  var failed = 0;
+  for (final a in anchors) {
+    String? text(Role r) {
+      final ls = <List<PdfWord>>[];
+      for (final l in a.lines) {
+        final ws = l.where((w) => roleOfWord[w] == r).toList();
+        if (ws.isNotEmpty) ls.add(ws);
+      }
+      if (ls.isEmpty) return null;
+      return _clean(_joinWrapped(ls, roleMaxRight[r] ?? 0));
+    }
+
+    List<Amount> amounts(Role r) => [
+      for (final l in a.lines)
+        for (final w in l)
+          if (roleOfWord[w] == r) ?parseAmountToken(w.text, relaxed: true),
+    ];
+
+    final status = text(Role.status);
+    if (status != null && _failedRe.hasMatch(status)) {
+      failed++;
+      continue;
+    }
+    final dr = amounts(Role.debit), cr = amounts(Role.credit), am = amounts(Role.amount), bal = amounts(Role.balance);
+    var debit = dr.isEmpty ? 0.0 : dr.first.value;
+    var credit = cr.isEmpty ? 0.0 : cr.first.value;
+    final type = text(Role.type);
+    final details = text(Role.details);
+    if (am.isNotEmpty && debit == 0 && credit == 0) {
+      bool? isDr = am.first.isDebit;
+      if (isDr == null && type != null) {
+        if (_creditWordRe.hasMatch(type)) isDr = false;
+        if (_debitWordRe.hasMatch(type)) isDr = true;
+      }
+      isDr ??= _directionFromText('${details ?? ''} ${text(Role.remarks) ?? ''}');
+      if (isDr == false) {
+        credit = am.first.value;
+      } else {
+        debit = am.first.value; // resolved by balance below when unknown
+      }
+    }
+    if (debit == 0 && credit == 0) continue; // opening balance line etc.
+    final isCredit = credit > 0 && debit == 0;
+    final payee = _clean(text(isCredit && roles.contains(Role.payer) ? Role.payer : Role.payee));
+    final vpa = _clean(text(isCredit && roles.contains(Role.payerVpa) ? Role.payerVpa : Role.payeeVpa));
+    final remarks = text(Role.remarks);
+    final narration = details ?? [payee, vpa, remarks].whereType<String>().join(' · ');
+    rows.add(
+      ParsedRow(
+        a.date,
+        narration,
+        _r2(debit),
+        _r2(credit),
+        bal.isEmpty ? null : (bal.first.isDebit == true ? -bal.first.value : bal.first.value),
+        payee: payee,
+        upiId: vpa?.replaceAll(' ', ''),
+        note: remarks,
+        ref: _clean(text(Role.ref)),
+      ),
+    );
+  }
+  var ordered = _chronological(rows);
+  // single amount column with unknown direction: fix with the running balance
+  ordered = _fixDirectionsWithBalance(ordered).map((r) => r.payee == null ? _enrichFreeText(r) : r).toList();
+  return _Result(
+    'table',
+    ordered,
+    _countMismatches(ordered),
+    failed,
+    hasBalance: roles.contains(Role.balance),
+    upiColumns: upiColumns,
+    columns: columns,
+  );
+}
+
+List<ParsedRow> _fixDirectionsWithBalance(List<ParsedRow> rows) {
+  final out = <ParsedRow>[];
+  double? prev;
+  for (final r in rows) {
+    var row = r;
+    if (prev != null && r.balance != null) {
+      final amt = r.debit > 0 ? r.debit : r.credit;
+      if ((prev - r.debit + r.credit - r.balance!).abs() > 0.05) {
+        if ((prev + amt - r.balance!).abs() <= 0.05) {
+          row = ParsedRow(
+            r.date,
+            r.narration,
+            0,
+            amt,
+            r.balance,
+            payee: r.payee,
+            upiId: r.upiId,
+            note: r.note,
+            ref: r.ref,
+          );
+        } else if ((prev - amt - r.balance!).abs() <= 0.05) {
+          row = ParsedRow(
+            r.date,
+            r.narration,
+            amt,
+            0,
+            r.balance,
+            payee: r.payee,
+            upiId: r.upiId,
+            note: r.note,
+            ref: r.ref,
+          );
+        }
+      }
+    }
+    if (r.balance != null) prev = r.balance;
+    out.add(row);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- strategy 2: lines
+
+_Result _lineStrategy(List<_Line> lines) {
+  final byPage = <int, List<_Line>>{};
+  for (final l in lines) {
+    if (_footerRe.hasMatch(_lineText(l).trim())) continue;
+    byPage.putIfAbsent(l.first.page, () => []).add(l);
+  }
+  final anchors = <_Anchor>[];
+  for (final p in byPage.keys) {
+    final ls = byPage[p]!;
+    for (var i = 0; i < ls.length; i++) {
+      final l = ls[i];
+      // date within the first few tokens, amount somewhere on the line (or the next line)
+      DateTime? d;
+      for (var j = 0; j < math.min(3, l.length) && d == null; j++) {
+        d = _dateAt(l, j)?.$1;
+      }
+      if (d == null && i + 1 < ls.length) d = _splitDate(l, ls[i + 1]);
+      if (d == null) continue;
+      final hasAmt =
+          l.any((w) => parseAmountToken(w.text) != null) ||
+          (i + 1 < ls.length &&
+              parseDate(ls[i + 1].first.text) == null &&
+              ls[i + 1].any((w) => parseAmountToken(w.text) != null));
+      if (!hasAmt) continue;
+      anchors.add(_Anchor(p, i, d));
+    }
+  }
+  _partition(byPage, anchors, _lineText);
+  anchors.sort((a, b) => a.page != b.page ? a.page.compareTo(b.page) : a.lineIdx.compareTo(b.lineIdx));
+
+  // Build raw rows: amounts in reading order + remaining text.
+  final raws = <(DateTime, List<Amount>, String)>[];
+  for (final a in anchors) {
+    final amts = <Amount>[];
+    final txt = <String>[];
+    var skippedDate = false;
+    for (final l in a.lines) {
+      for (var i = 0; i < l.length; i++) {
+        final w = l[i];
+        if (!skippedDate) {
+          final d = _dateAt(l, i);
+          if (d != null) {
+            i += d.$2 - 1;
+            skippedDate = true;
+            continue;
+          }
+        }
+        final am = parseAmountToken(w.text);
+        if (am != null) {
+          amts.add(am);
+        } else if (!_timeRe.hasMatch(w.text) && w.text != '-' && parseDate(w.text) == null) {
+          txt.add(w.text);
+        }
+      }
+    }
+    if (amts.isEmpty) continue;
+    raws.add((a.date, amts, txt.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim()));
+  }
+  final failed = raws
+      .where((r) => RegExp(r'\b(failed|declined|pending)\b', caseSensitive: false).hasMatch(r.$3))
+      .length;
+  final good = raws
+      .where((r) => !RegExp(r'\b(failed|declined|pending)\b', caseSensitive: false).hasMatch(r.$3))
+      .toList();
+
+  // Interpretation A: last amount = balance, the one before = transaction amount.
+  List<ParsedRow> withBalance(List<(DateTime, List<Amount>, String)> rs) {
+    final out = <ParsedRow>[];
+    double? prev;
+    for (final r in rs) {
+      if (r.$2.length < 2) {
+        final a = r.$2.first;
+        final dr = a.isDebit ?? _directionFromText(r.$3) ?? true;
+        out.add(ParsedRow(r.$1, r.$3, dr ? a.value : 0, dr ? 0 : a.value, null));
+        continue;
+      }
+      final bal = r.$2.last.value;
+      // SBI-like "debit credit balance": the non-zero one before balance
+      final cands = r.$2.sublist(0, r.$2.length - 1).where((a) => a.value > 0).toList();
+      final amt = cands.isEmpty ? 0.0 : cands.last.value;
+      bool? dr = cands.isEmpty ? null : cands.last.isDebit;
+      if (prev != null) {
+        if ((prev - amt - bal).abs() <= 0.05) dr = true;
+        if ((prev + amt - bal).abs() <= 0.05) dr = false;
+      }
+      dr ??= _directionFromText(r.$3) ?? true;
+      out.add(ParsedRow(r.$1, r.$3, dr ? amt : 0, dr ? 0 : amt, bal));
+      prev = bal;
+    }
+    return out;
+  }
+
+  // Interpretation B: first amount is the transaction, no balance.
+  List<ParsedRow> noBalance(List<(DateTime, List<Amount>, String)> rs) => [
+    for (final r in rs)
+      () {
+        final a = r.$2.first;
+        final dr = a.isDebit ?? _directionFromText(r.$3) ?? true;
+        return ParsedRow(r.$1, r.$3, dr ? a.value : 0, dr ? 0 : a.value, null);
+      }(),
+  ];
+
+  final chrono = good.length >= 2 && good.first.$1.isAfter(good.last.$1) ? good.reversed.toList() : good;
+  final a = withBalance(chrono);
+  final consistent = a.length < 2 ? 0 : a.length - 1 - _countMismatches(a);
+  final multi = chrono.where((r) => r.$2.length >= 2).length;
+  final useA = multi >= chrono.length * 0.6 && consistent >= (a.length - 1) * 0.6;
+  final rows = (useA ? a : noBalance(chrono)).map(_enrichFreeText).toList();
+  return _Result('lines', rows, useA ? _countMismatches(rows) : 0, failed, hasBalance: useA);
+}
+
+/// Pulls payee / VPA out of free text ("Paid to SHUKRIYA BAKERY", "x@ybl").
+ParsedRow _enrichFreeText(ParsedRow r) {
+  if (r.narration.toUpperCase().contains('UPI/')) return r; // bank UPI narration – parsed later
+  final vpa = RegExp(r'[\w.\-]+@[\w.\-]+').firstMatch(r.narration)?.group(0);
+  String? payee;
+  final m = RegExp(
+    r'(?:paid to|sent to|received from|transfer to|transfer from|payment to|payment from)\s+(.+?)(?:\s+(?:transaction|txn|utr|ref|upi)\b|$)',
+    caseSensitive: false,
+  ).firstMatch(r.narration);
+  if (m != null) payee = _clean(m.group(1));
+  return ParsedRow(
+    r.date,
+    r.narration,
+    r.debit,
+    r.credit,
+    r.balance,
+    payee: payee ?? r.payee,
+    upiId: vpa ?? r.upiId,
+    note: r.note,
+    ref: r.ref,
+  );
+}
+
+double _r2(double v) => (v * 100).roundToDouble() / 100;

@@ -11,7 +11,9 @@ import '../data/app_state.dart';
 import '../logic/categorizer.dart';
 import '../models/models.dart';
 import 'import_flow.dart';
+import 'txn_edit_screen.dart';
 import 'txn_sheet.dart';
+import 'voice_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -33,10 +35,30 @@ class MoreScreen extends StatelessWidget {
         children: [
           ListTile(
             leading: const Icon(Icons.upload_file),
-            title: const Text('Import bank statement PDF'),
-            subtitle: const Text('SBI tested · other banks: best effort'),
+            title: const Text('Import statement PDF'),
+            subtitle: const Text('Bank or UPI app statements – any table format'),
             onTap: () => importStatement(context),
           ),
+          ListTile(
+            leading: const Icon(Icons.mic),
+            title: const Text('Add by voice'),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_note),
+            title: const Text('Add transaction manually'),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TxnEditScreen())),
+          ),
+          if (s.lastImportDebug.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.bug_report_outlined),
+              title: const Text('What was read from the last PDF'),
+              subtitle: Text(s.lastImportDebug.first),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ImportDebugScreen(lines: s.lastImportDebug)),
+              ),
+            ),
           ListTile(
             leading: const Icon(Icons.account_balance),
             title: const Text('Accounts'),
@@ -126,7 +148,10 @@ class MoreScreen extends StatelessWidget {
           const ListTile(
             leading: Icon(Icons.privacy_tip_outlined),
             title: Text('Private by design'),
-            subtitle: Text('Everything stays on this phone. No internet permission, no account, no servers.'),
+            subtitle: Text(
+              'Everything stays on this phone – no account, no servers, and the app itself has no '
+              'internet permission. Voice input uses your phone\'s speech recognition service.',
+            ),
           ),
         ],
       ),

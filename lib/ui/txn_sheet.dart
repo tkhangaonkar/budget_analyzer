@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import '../logic/analytics.dart';
 import '../models/models.dart';
+import 'txn_edit_screen.dart';
 
 /// Returns category id, or '' when cleared (if [allowClear]).
 Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear = false, String? selected}) {
@@ -79,7 +80,16 @@ class _TxnSheetState extends State<_TxnSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(t.payee, style: theme.textTheme.titleLarge),
+            Row(
+              children: [
+                Expanded(child: Text(t.payee, style: theme.textTheme.titleLarge)),
+                IconButton.filledTonal(
+                  tooltip: 'Edit',
+                  icon: const Icon(Icons.edit),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TxnEditScreen(txn: t))),
+                ),
+              ],
+            ),
             const SizedBox(height: 4),
             Text(
               '${t.isDebit ? 'Paid' : 'Received'} ${money(t.amount)} · ${DateFormat('d MMM yyyy').format(t.date)}',
@@ -93,7 +103,12 @@ class _TxnSheetState extends State<_TxnSheet> {
                 if (t.note != null)
                   Chip(avatar: const Icon(Icons.sticky_note_2_outlined, size: 16), label: Text('Note: ${t.note}')),
                 if (t.upiId != null) Chip(avatar: const Icon(Icons.alternate_email, size: 16), label: Text(t.upiId!)),
-                Chip(avatar: const Icon(Icons.account_balance, size: 16), label: Text(t.account)),
+                for (final a in t.seenIn)
+                  Chip(
+                    avatar: Icon(t.source == TxnSource.manual ? Icons.edit_note : Icons.account_balance, size: 16),
+                    label: Text(a),
+                  ),
+                if (t.edited) const Chip(avatar: Icon(Icons.edit, size: 16), label: Text('edited')),
               ],
             ),
             const SizedBox(height: 16),

@@ -13,12 +13,34 @@ import '../parser/statement_parser.dart';
 class ImportSummary {
   final int added;
   final int duplicates;
+  final int merged; // matched with the same payment from another statement
   final DateTime? from, to;
   final int uncategorized;
   final List<String> warnings;
   final String account;
-  ImportSummary(this.added, this.duplicates, this.from, this.to, this.uncategorized, this.warnings, this.account);
+  final bool isUpiApp;
+  ImportSummary(
+    this.added,
+    this.duplicates,
+    this.from,
+    this.to,
+    this.uncategorized,
+    this.warnings,
+    this.account, {
+    this.merged = 0,
+    this.isUpiApp = false,
+  });
 }
+
+/// Normalised VPA local part ("paytmqr60vb6k@ptys" -> "paytmqr60vb6k").
+String? _vpaLocal(String? v) {
+  if (v == null) return null;
+  final t = v.toLowerCase().replaceAll(RegExp(r'[\s…·]|\.{2,}'), '');
+  final local = t.split('@').first;
+  return local.length < 4 ? null : local;
+}
+
+Set<String> _nameTokens(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3).toSet();
 
 /// All app data, persisted as a single JSON file on the device.
 class AppState extends ChangeNotifier {
@@ -30,6 +52,7 @@ class AppState extends ChangeNotifier {
   bool appLock = false;
   bool loaded = false;
   String? selectedAccount; // null = all accounts
+  List<String> lastImportDebug = const []; // what the reader saw in the last PDF (not saved)
 
   File? _file;
 
@@ -114,14 +137,64 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------- import ----------
+  NarrationInfo infoFor(ParsedRow row) {
+    final base = parseNarration(row.narration);
+    if (row.payee == null && row.upiId == null && row.note == null) return base;
+    final note = row.note == null || isDefaultNote(row.note!) ? base.note : row.note!.toLowerCase();
+    return NarrationInfo(
+      payee: row.payee != null ? titleCase(row.payee!) : base.payee,
+      upiId: row.upiId ?? base.upiId,
+      upiRef: base.upiRef ?? row.ref,
+      note: note,
+      rawNote: row.note ?? base.rawNote,
+      isUpi: true,
+    );
+  }
+
+  NarrationInfo infoOf(Txn t) => NarrationInfo(payee: t.payee, upiId: t.upiId, note: t.note, isUpi: t.upiId != null);
+
+  /// Finds the same payment already imported from a different kind of statement.
+  Txn? _findMatch(Txn incoming, Set<Txn> used) {
+    Txn? best;
+    var bestScore = 0;
+    for (final t in txns) {
+      if (used.contains(t) || t.source == TxnSource.manual) continue;
+      if (t.source == incoming.source) continue; // bank<->app only
+      if (t.seenIn.contains(incoming.account)) continue;
+      if (t.isDebit != incoming.isDebit || (t.amount - incoming.amount).abs() > 0.009) continue;
+      final days = t.date.difference(incoming.date).inHours.abs() / 24;
+      if (days > 1.5) continue;
+      var score = days < 0.5 ? 1 : 0;
+      final a = _vpaLocal(t.upiId), b = _vpaLocal(incoming.upiId);
+      if (a != null && b != null) {
+        if (a.startsWith(b) || b.startsWith(a)) {
+          score += 3;
+        } else {
+          score -= 2; // different payee ids
+        }
+      }
+      if (_nameTokens(t.payee).intersection(_nameTokens(incoming.payee)).isNotEmpty) score += 2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+    return bestScore >= 2 ? best : null;
+  }
+
   Future<ImportSummary> importParsed(ParseResult r) async {
-    final account = '${r.bankName ?? 'Bank'}${r.accountHint != null ? ' ••${r.accountHint}' : ''}';
-    final existing = txns.map((t) => t.id).toSet();
+    final account = r.accountLabel;
+    final isApp = r.kind == SourceKind.upiApp;
+    final source = isApp ? TxnSource.app : TxnSource.bank;
+    final existing = {
+      for (final t in txns) ...[t.id, ...t.aliases],
+    };
     final c = categorizer;
-    var added = 0, dup = 0, unc = 0;
+    var added = 0, dup = 0, unc = 0, merged = 0;
     final seenInFile = <String, int>{};
+    final usedMatches = <Txn>{};
     for (final row in r.rows) {
-      final info = parseNarration(row.narration);
+      final info = infoFor(row);
       final isDebit = row.debit > 0;
       final amount = isDebit ? row.debit : row.credit;
       var id = [
@@ -130,7 +203,7 @@ class AppState extends ChangeNotifier {
         amount.toStringAsFixed(2),
         isDebit ? 'D' : 'C',
         row.balance?.toStringAsFixed(2) ?? '',
-        info.upiRef ?? row.narration.hashCode.toString(),
+        info.upiRef ?? info.upiId ?? row.narration.hashCode.toString(),
       ].join('|');
       // Identical rows inside one statement are legit (two ₹10 teas without balance column).
       final n = seenInFile[id] = (seenInFile[id] ?? 0) + 1;
@@ -140,25 +213,32 @@ class AppState extends ChangeNotifier {
         continue;
       }
       final (category, kind) = c.classify(info: info, narration: row.narration, isDebit: isDebit);
-      if (category == uncategorized) unc++;
-      txns.add(
-        Txn(
-          id: id,
-          date: row.date,
-          amount: amount,
-          isDebit: isDebit,
-          balance: row.balance,
-          narration: row.narration,
-          payee: info.payee,
-          payeeKey: info.payeeKey,
-          upiId: info.upiId,
-          note: info.note,
-          account: account,
-          category: category,
-          kind: kind,
-        ),
+      final t = Txn(
+        id: id,
+        date: row.date,
+        amount: amount,
+        isDebit: isDebit,
+        balance: row.balance,
+        narration: row.narration,
+        payee: info.payee,
+        payeeKey: info.payeeKey,
+        upiId: info.upiId,
+        note: info.note,
+        account: account,
+        category: category,
+        kind: kind,
+        source: source,
       );
       existing.add(id);
+      final match = _findMatch(t, usedMatches);
+      if (match != null) {
+        usedMatches.add(match);
+        _merge(match, t);
+        merged++;
+        continue;
+      }
+      if (category == uncategorized && isDebit) unc++;
+      txns.add(t);
       added++;
     }
     txns.sort((a, b) => b.date.compareTo(a.date));
@@ -172,7 +252,119 @@ class AppState extends ChangeNotifier {
       unc,
       r.warnings,
       account,
+      merged: merged,
+      isUpiApp: isApp,
     );
+  }
+
+  /// Combines a bank row and a UPI-app row of the same payment:
+  /// amounts/balance/account from the bank, the full note and name from the app.
+  void _merge(Txn existing, Txn incoming) {
+    final bank = existing.source == TxnSource.bank ? existing : incoming;
+    final app = identical(bank, existing) ? incoming : existing;
+    existing.aliases.add(incoming.id);
+    existing.seenIn.add(incoming.account);
+    if (!identical(bank, existing)) {
+      // the app row was imported first: it becomes the bank transaction
+      existing.aliases.add(existing.id);
+      existing
+        ..id = bank.id
+        ..account = bank.account
+        ..balance = bank.balance
+        ..narration = bank.narration
+        ..source = TxnSource.bank
+        ..payeeKey = bank.payeeKey;
+      if (!existing.edited) existing.date = bank.date;
+    }
+    if (!existing.edited) {
+      if (app.note != null) existing.note = app.note; // full "coffee" beats SBI's "coff"
+      if (app.payee.length > existing.payee.length || existing.payee.toLowerCase().startsWith('upi')) {
+        existing.payee = app.payee;
+      }
+      if ((app.upiId?.length ?? 0) > (existing.upiId?.length ?? 0)) existing.upiId = app.upiId;
+    }
+    if (!existing.manual) {
+      final (cat, kind) = categorizer.classify(
+        info: infoOf(existing),
+        narration: existing.narration,
+        isDebit: existing.isDebit,
+      );
+      existing.category = cat;
+      existing.kind = kind;
+    }
+  }
+
+  /// Adds a transaction typed or spoken by the user.
+  Future<Txn> addManual({
+    required DateTime date,
+    required double amount,
+    required bool isDebit,
+    required String payee,
+    String? note,
+    String? category,
+    TxnKind? kind,
+    String account = 'Cash',
+  }) async {
+    final info = NarrationInfo(payee: payee.trim().isEmpty ? 'Cash' : payee.trim(), note: note?.trim().toLowerCase());
+    final (autoCat, autoKind) = categorizer.classify(info: info, narration: '$payee ${note ?? ''}', isDebit: isDebit);
+    final t = Txn(
+      id: 'manual|${DateTime.now().microsecondsSinceEpoch}',
+      date: date,
+      amount: amount,
+      isDebit: isDebit,
+      balance: null,
+      narration: [payee, note].whereType<String>().where((x) => x.trim().isNotEmpty).join(' · '),
+      payee: info.payee,
+      payeeKey: info.payeeKey,
+      upiId: null,
+      note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
+      account: account,
+      category: category ?? autoCat,
+      kind: kind ?? autoKind,
+      manual: category != null,
+      source: TxnSource.manual,
+    );
+    txns.add(t);
+    txns.sort((a, b) => b.date.compareTo(a.date));
+    await save();
+    return t;
+  }
+
+  /// Edits the basic fields of any transaction.
+  Future<void> updateTxn(
+    Txn t, {
+    required DateTime date,
+    required double amount,
+    required bool isDebit,
+    required String payee,
+    String? note,
+    required String category,
+    required TxnKind kind,
+    String? account,
+  }) async {
+    final changedBasics =
+        t.date != date || t.amount != amount || t.isDebit != isDebit || t.payee != payee || t.note != note;
+    t
+      ..date = date
+      ..amount = amount
+      ..isDebit = isDebit
+      ..payee = payee.trim().isEmpty ? t.payee : payee.trim()
+      ..note = (note?.trim().isEmpty ?? true) ? null : note!.trim()
+      ..edited = t.edited || changedBasics;
+    if (account != null && t.source == TxnSource.manual) t.account = account;
+    if (category != t.category || kind != t.kind) {
+      t
+        ..category = category
+        ..kind = kind
+        ..manual = true;
+    } else if (!t.manual) {
+      final (cat, k) = categorizer.classify(info: infoOf(t), narration: t.narration, isDebit: t.isDebit);
+      t
+        ..category = cat
+        ..kind = k;
+    }
+    txns.sort((a, b) => b.date.compareTo(a.date));
+    await save();
   }
 
   // ---------- edits ----------
@@ -182,8 +374,7 @@ class AppState extends ChangeNotifier {
     for (final t in txns) {
       if (t.manual) continue;
       if (onlyPayeeKey != null && t.payeeKey != onlyPayeeKey) continue;
-      final info = parseNarration(t.narration);
-      final (cat, kind) = c.classify(info: info, narration: t.narration, isDebit: t.isDebit);
+      final (cat, kind) = c.classify(info: infoOf(t), narration: t.narration, isDebit: t.isDebit);
       t.category = cat;
       t.kind = kind;
     }

@@ -95,21 +95,31 @@ final defaultCategories = <SpendCategory>[
   SpendCategory(uncategorized, 'Uncategorized', 0xFFBDBDBD, 'help_outline'),
 ];
 
+/// Where a transaction came from.
+enum TxnSource { bank, app, manual }
+
 class Txn {
-  final String id; // stable dedupe key
-  final DateTime date;
-  final double amount; // always positive
-  final bool isDebit;
-  final double? balance;
-  final String narration;
-  final String payee;
-  final String payeeKey;
-  final String? upiId;
-  final String? note;
-  final String account;
+  String id; // stable dedupe key
+  DateTime date;
+  double amount; // always positive
+  bool isDebit;
+  double? balance;
+  String narration;
+  String payee;
+  String payeeKey;
+  String? upiId;
+  String? note;
+  String account;
   String category;
   TxnKind kind;
   bool manual; // category/kind set by the user for this transaction
+  TxnSource source;
+  bool edited; // amount/date/payee/note changed by the user
+  /// Other statement rows merged into this one (e.g. the POP UPI row of an SBI payment).
+  final List<String> aliases;
+
+  /// Which statements this payment was seen in ("SBI ••6789", "POP UPI").
+  final List<String> seenIn;
 
   Txn({
     required this.id,
@@ -126,7 +136,12 @@ class Txn {
     required this.category,
     required this.kind,
     this.manual = false,
-  });
+    this.source = TxnSource.bank,
+    this.edited = false,
+    List<String>? aliases,
+    List<String>? seenIn,
+  }) : aliases = aliases ?? [],
+       seenIn = seenIn ?? [account];
 
   /// Signed effect on spending: expenses positive, refunds negative.
   double get spend => switch (kind) {
@@ -150,6 +165,10 @@ class Txn {
     'cat': category,
     'kind': kind.name,
     'manual': manual,
+    'src': source.name,
+    'edited': edited,
+    'aliases': aliases,
+    'seen': seenIn,
   };
 
   factory Txn.fromJson(Map<String, dynamic> j) => Txn(
@@ -167,6 +186,10 @@ class Txn {
     category: j['cat'] as String,
     kind: TxnKind.values.byName(j['kind'] as String),
     manual: j['manual'] as bool? ?? false,
+    source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
+    edited: j['edited'] as bool? ?? false,
+    aliases: (j['aliases'] as List?)?.cast<String>().toList(),
+    seenIn: (j['seen'] as List?)?.cast<String>().toList(),
   );
 }
 

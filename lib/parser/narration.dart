@@ -25,8 +25,12 @@ class NarrationInfo {
 
   /// Stable key used to remember category rules for a payee.
   String get payeeKey {
-    final id = upiId?.trim().toLowerCase();
-    if (id != null && id.isNotEmpty && !_genericHandles.contains(id)) {
+    // Bank statements cut the UPI id to ~10 characters ("paytmqr60v"), apps show it
+    // in full ("paytmqr60vb6k@ptys"): key on the first 10 chars of the local part
+    // so rules learned from either source apply to both.
+    var id = upiId?.trim().toLowerCase().replaceAll(RegExp(r'[\s…·]|\.{2,}'), '').split('@').first;
+    if (id != null && id.length > 10) id = id.substring(0, 10);
+    if (id != null && id.length >= 4 && !_genericHandles.contains(id)) {
       return 'upi:$id';
     }
     return 'name:${payee.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}';
@@ -43,6 +47,10 @@ final _defaultNotes = <RegExp>[
   RegExp(r'^pay ?(to|t)?$', caseSensitive: false),
   RegExp(r'^(na|n/a|nil|null|none|-|sent|paid|send|tran|trf|collect)$', caseSensitive: false),
   RegExp(r'^\d+$'),
+  RegExp(
+    r'^(pay(ment)? to|paid (to|via|using)|sent (to|via|using)|payment (from|for)|upi (payment|transaction))\b',
+    caseSensitive: false,
+  ),
 ];
 
 bool isDefaultNote(String note) {
@@ -70,7 +78,7 @@ NarrationInfo parseNarration(String narration) {
     final note = isDefaultNote(rawNote) ? null : rawNote.toLowerCase();
     if (payee.isEmpty) payee = upiId.isNotEmpty ? upiId : 'UPI';
     return NarrationInfo(
-      payee: _titleCase(payee),
+      payee: titleCase(payee),
       upiId: upiId.isEmpty ? null : upiId,
       upiRef: m.group(2),
       bankCode: bank.isEmpty ? null : bank,
@@ -89,7 +97,7 @@ NarrationInfo parseNarration(String narration) {
   return NarrationInfo(payee: cleaned.isEmpty ? 'Unknown' : cleaned);
 }
 
-String _titleCase(String s) {
+String titleCase(String s) {
   return s
       .split(RegExp(r'\s+'))
       .where((w) => w.isNotEmpty)
