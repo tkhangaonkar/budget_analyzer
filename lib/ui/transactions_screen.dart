@@ -41,7 +41,7 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
       list = list.where(
         (t) =>
             t.payee.toLowerCase().contains(q) ||
-            (t.note ?? '').contains(q) ||
+            (t.note ?? '').toLowerCase().contains(q) ||
             (t.upiId ?? '').toLowerCase().contains(q) ||
             t.amount.toStringAsFixed(2).contains(q),
       );

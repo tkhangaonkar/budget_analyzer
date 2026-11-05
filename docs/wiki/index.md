@@ -22,6 +22,8 @@
 
 ## Subsystems
 
+- [design-system.md](design-system.md): 2026-11-05 WP6 theme tokens (`AppTokens`), shared glass widgets, standards rules and allow-list.
+- [ui-correctness-fixes.md](ui-correctness-fixes.md): 2026-11-05 WP5 fixes (lock prompt loop, Add → Import → Categorize, voice double save, chart index, weekend insight, search case).
 - [sbi-statements.md](sbi-statements.md): SBI (YONO) statement quirks, the 2026-11-03 template-independent parser rewrite and 2026-11-05 WP4 parser fixes.
 - [pop-upi-statements.md](pop-upi-statements.md): POP UPI statement format and merging app notes with bank payments.
 - [voice-input.md](voice-input.md): how spoken/typed entries become transactions; 2026-11-05 WP4 fixes (amount vs count, "got", dates).

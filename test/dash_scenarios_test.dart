@@ -52,7 +52,12 @@ void main() {
           await s.load(file: File('${Directory.systemTemp.createTempSync('d').path}/d.json'));
           await e.value(s);
         });
-        await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: s,
+            child: BudgetApp(themeMode: dark ? ThemeMode.dark : ThemeMode.light),
+          ),
+        );
         await tester.pumpAndSettle();
         for (var i in [0, 1, 2, 3, 4, 0]) {
           tester.state<HomeShellState>(find.byType(HomeShell)).go(i);
