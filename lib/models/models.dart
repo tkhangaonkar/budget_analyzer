@@ -184,7 +184,7 @@ class Txn {
     note: j['note'] as String?,
     account: j['acct'] as String,
     category: j['cat'] as String,
-    kind: TxnKind.values.byName(j['kind'] as String),
+    kind: TxnKind.values.asNameMap()[j['kind']] ?? TxnKind.expense, // unknown kind from a newer build
     manual: j['manual'] as bool? ?? false,
     source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
     edited: j['edited'] as bool? ?? false,
@@ -200,5 +200,5 @@ class PayeeRule {
   const PayeeRule(this.category, [this.kind]);
   Map<String, dynamic> toJson() => {'cat': category, 'kind': kind?.name};
   factory PayeeRule.fromJson(Map<String, dynamic> j) =>
-      PayeeRule(j['cat'] as String, j['kind'] == null ? null : TxnKind.values.byName(j['kind'] as String));
+      PayeeRule(j['cat'] as String, TxnKind.values.asNameMap()[j['kind']]); // unknown kind -> no kind
 }

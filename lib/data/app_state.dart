@@ -42,6 +42,23 @@ String? _vpaLocal(String? v) {
 
 Set<String> _nameTokens(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3).toSet();
 
+class _Snapshot {
+  final List<Txn> txns;
+  final List<SpendCategory> cats;
+  final Map<String, String> tags;
+  final Map<String, PayeeRule> rules;
+  final Map<String, double> budgets;
+  final bool lock;
+  _Snapshot({
+    required this.txns,
+    required this.cats,
+    required this.tags,
+    required this.rules,
+    required this.budgets,
+    required this.lock,
+  });
+}
+
 /// All app data, persisted as a single JSON file on the device.
 class AppState extends ChangeNotifier {
   final List<Txn> txns = [];
@@ -51,6 +68,7 @@ class AppState extends ChangeNotifier {
   final Map<String, double> budgets = {}; // category id or '__total' -> monthly limit
   bool appLock = false;
   bool loaded = false;
+  String? loadError; // set when saved data could not be read; the UI can show it as a banner
   String? selectedAccount; // null = all accounts
   List<String> lastImportDebug = const []; // what the reader saw in the last PDF (not saved)
 
@@ -76,17 +94,42 @@ class AppState extends ChangeNotifier {
   MonthSummary summary(Month m) => MonthSummary.build(m, visibleTxns);
 
   // ---------- persistence ----------
+  /// Loads the data file. Never throws: a file that cannot be read is moved aside to
+  /// `budget_data.corrupt-<ts>.json` (so the next save cannot overwrite it) and [loadError] says why.
   Future<void> load({File? file}) async {
-    _file = file ?? File('${(await getApplicationDocumentsDirectory()).path}/budget_data.json');
-    if (await _file!.exists()) {
-      try {
-        fromJson(jsonDecode(await _file!.readAsString()) as Map<String, dynamic>);
-      } catch (e) {
-        debugPrint('Failed to load data: $e');
+    try {
+      final f = _file = file ?? File('${(await getApplicationDocumentsDirectory()).path}/budget_data.json');
+      if (await f.exists()) {
+        try {
+          _apply(_decode(jsonDecode(await f.readAsString())));
+        } catch (e) {
+          debugPrint('Failed to load data: $e');
+          final aside = await _moveAside(f);
+          loadError = aside == null
+              ? 'Your saved data could not be read ($e).'
+              : 'Your saved data could not be read, so it was kept in ${aside.uri.pathSegments.last} '
+                    'and the app started empty. Restore a backup from More.';
+        }
       }
+    } catch (e) {
+      debugPrint('No data file: $e');
+      loadError = 'Your data could not be opened ($e). Changes will not be saved.';
     }
     loaded = true;
     notifyListeners();
+  }
+
+  Future<File?> _moveAside(File f) async {
+    final ts = DateTime.now().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
+    final dir = f.parent.path;
+    final name = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.json$'), '');
+    try {
+      return await f.rename('$dir/$name.corrupt-$ts.json');
+    } catch (e) {
+      debugPrint('Could not move the bad data file aside: $e');
+      _file = null; // never save over a file we could not keep
+      return null;
+    }
   }
 
   Map<String, dynamic> toJson() => {
@@ -99,40 +142,96 @@ class AppState extends ChangeNotifier {
     'lock': appLock,
   };
 
-  void fromJson(Map<String, dynamic> j) {
-    txns
-      ..clear()
-      ..addAll((j['txns'] as List? ?? []).map((e) => Txn.fromJson(e as Map<String, dynamic>)));
-    customCategories
-      ..clear()
-      ..addAll((j['cats'] as List? ?? []).map((e) => SpendCategory.fromJson(e as Map<String, dynamic>)));
-    userTags
-      ..clear()
-      ..addAll((j['tags'] as Map? ?? {}).cast<String, String>());
-    payeeRules
-      ..clear()
-      ..addAll(
-        (j['rules'] as Map? ?? {}).map((k, v) => MapEntry(k as String, PayeeRule.fromJson(v as Map<String, dynamic>))),
+  /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
+  void fromJson(Map<String, dynamic> j) => _apply(_decode(j));
+
+  /// Parses a whole data file into a fresh snapshot, so a bad field cannot leave half-replaced state.
+  static _Snapshot _decode(Object? j) {
+    if (j is! Map<String, dynamic>) throw const FormatException('Not a Budget Analyzer backup (not a JSON object).');
+    if (j['v'] is! int || j['txns'] is! List) {
+      throw const FormatException('Not a Budget Analyzer backup (no "v" and "txns").');
+    }
+    try {
+      return _Snapshot(
+        txns: (j['txns'] as List).map((e) => Txn.fromJson(e as Map<String, dynamic>)).toList(),
+        cats: (j['cats'] as List? ?? []).map((e) => SpendCategory.fromJson(e as Map<String, dynamic>)).toList(),
+        tags: {for (final e in (j['tags'] as Map? ?? {}).entries) e.key as String: e.value as String},
+        rules: {
+          for (final e in (j['rules'] as Map? ?? {}).entries)
+            e.key as String: PayeeRule.fromJson(e.value as Map<String, dynamic>),
+        },
+        budgets: {for (final e in (j['budgets'] as Map? ?? {}).entries) e.key as String: (e.value as num).toDouble()},
+        lock: j['lock'] as bool? ?? false,
       );
-    budgets
-      ..clear()
-      ..addAll((j['budgets'] as Map? ?? {}).map((k, v) => MapEntry(k as String, (v as num).toDouble())));
-    appLock = j['lock'] as bool? ?? false;
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException('Damaged backup: $e');
+    }
   }
 
-  Future<void> save() async {
+  void _apply(_Snapshot d) {
+    txns
+      ..clear()
+      ..addAll(d.txns);
+    customCategories
+      ..clear()
+      ..addAll(d.cats);
+    userTags
+      ..clear()
+      ..addAll(d.tags);
+    payeeRules
+      ..clear()
+      ..addAll(d.rules);
+    budgets
+      ..clear()
+      ..addAll(d.budgets);
+    appLock = d.lock;
+  }
+
+  Future<void>? _saving; // the last queued write; null when idle
+
+  /// Writes the data file. Saves run one after another, so two quick saves cannot interleave;
+  /// the previous file is kept as `budget_data.json.bak`.
+  Future<void> save() {
     notifyListeners();
     final f = _file;
-    if (f == null) return;
+    if (f == null) return Future.value();
+    final String json;
+    try {
+      json = jsonEncode(toJson());
+    } catch (e) {
+      return Future.error(e);
+    }
+    final prev = _saving;
+    final done = prev == null ? _write(f, json) : prev.then((_) => _write(f, json));
+    late final Future<void> tail;
+    tail = done.catchError((Object e) => debugPrint('Save failed: $e')).whenComplete(() {
+      if (identical(_saving, tail)) _saving = null;
+    });
+    _saving = tail;
+    return done;
+  }
+
+  static Future<void> _write(File f, String json) async {
     final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(toJson()));
+    await tmp.writeAsString(json, flush: true);
+    if (await f.exists()) await f.copy('${f.path}.bak');
     await tmp.rename(f.path);
   }
 
   String exportBackup() => const JsonEncoder.withIndent(' ').convert(toJson());
 
+  /// Replaces all data with a backup. Throws [FormatException] (and keeps the current data) if
+  /// [json] is not a valid Budget Analyzer backup.
   Future<void> restoreBackup(String json) async {
-    fromJson(jsonDecode(json) as Map<String, dynamic>);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(json);
+    } on FormatException {
+      throw const FormatException('Not a Budget Analyzer backup (not JSON).');
+    }
+    _apply(_decode(decoded));
     await save();
   }
 
@@ -448,8 +547,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setBudget(String key, double? amount) async {
-    if (amount == null || amount <= 0) {
-      budgets.remove(key);
+    if (amount == null || !amount.isFinite || amount <= 0) {
+      budgets.remove(key); // "NaN"/"Infinity" would make jsonEncode throw inside save()
     } else {
       budgets[key] = amount;
     }
