@@ -18,5 +18,9 @@ Source: [docs/PLAN.md](../PLAN.md) A1-12 to A1-14 and A3, unless noted.
   - "on N" is a date only with an ordinal ("on 3rd") or a month word. The day is checked against the month: "on
     30th" in early March is 30 January, and "30th feb" is not a date.
   - Tests: `test/voice_test.dart`, groups A1-12, A1-13 and A1-14.
+- A review on 2026-11-05 found that the "got"/"get" rule above was too narrow ("i got paid 5000" and "got 500
+  interest" became spending). As of tkhangaonkar/budget_analyzer@4c1f71c, "got"/"get" also mean income before
+  paid, bonus, interest, reimbursed, cashback, dividend, credited, returned, stipend or pension. The same commit
+  splits "tea 20 coffee 30" (no "and") into one entry per pair.
 - The double-tap Save bug on the voice screen (PLAN.md A1-18) is UI work in WP5, not part of the parser.
 - Related: [sbi-statements.md](sbi-statements.md), [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).

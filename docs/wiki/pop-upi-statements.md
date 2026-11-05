@@ -15,4 +15,7 @@ Source: owner conversation, 2026-11-04, unless noted.
   - Without a table header, a row counts as failed only when "failed"/"pending"/… stands alone in its cell or
     follows "Status". Before it, a note such as "pending rent" dropped the payment. POP's own Status column is
     read by the table strategy and was not affected.
+  - As of tkhangaonkar/budget_analyzer@4c1f71c (after a 2026-11-05 review), a line holding only "pending" (a
+    wrapped note) counts as a status only when it sits right of the amount, and a row that also says SUCCESS is
+    never failed.
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).

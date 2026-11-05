@@ -14,6 +14,10 @@ Source: owner conversation, 2026-11-03, unless noted.
   - UPI narrations are read from the right (`/<bank>/<vpa>/<note>`), so a payee containing "/"
     (`M/S SHARMA STORES`) keeps its bank code, VPA and note. Before it, the bank code (`YESB`) became the UPI id,
     so `payeeKey` was shared by every payee of that bank and "Remember" recategorised unrelated payees.
+  - A review on 2026-11-05 found that the right-anchored reading shifted fields when extra segments follow an
+    UPPER-case note (`RAVI/SBIN/ravi.k/RENT/OCT1/x`). As of tkhangaonkar/budget_analyzer@4c1f71c the bank code is
+    the first bank-code-looking segment after the payee, moved right only while the next segment is also a bank
+    code (`RAM/SITA/YESB`); `M/S SHARMA STORES` still reads correctly.
   - Statements read without a table header (the "lines" strategy) skip opening/closing balance, B/F and
     carried-forward lines and rows with no non-zero amount. Before it, an opening balance became a debit.
   - Newest-first statements whose rows all share one date are ordered by the running balance.
