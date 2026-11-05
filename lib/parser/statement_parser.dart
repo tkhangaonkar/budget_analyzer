@@ -1065,11 +1065,14 @@ _Result _lineStrategy(List<_Line> lines) {
     final amts = <Amount>[];
     final txt = <String>[];
     var skippedDate = false;
-    var isFailed = false;
+    var isSuccess = false;
+    double? amountLeft;
+    final statusWords = <(PdfWord, bool)>[]; // (word, alone on its line)
     for (final l in a.lines) {
       for (var i = 0; i < l.length; i++) {
         final w = l[i];
-        if (_isStatusCell(l, i)) isFailed = true;
+        if (_isStatusCell(l, i)) statusWords.add((w, l.length == 1));
+        if (_successRe.hasMatch(w.text)) isSuccess = true;
         if (!skippedDate) {
           final d = _dateAt(l, i);
           if (d != null) {
@@ -1081,6 +1084,7 @@ _Result _lineStrategy(List<_Line> lines) {
         final am = parseAmountToken(w.text);
         if (am != null) {
           amts.add(am);
+          amountLeft = math.min(amountLeft ?? w.left, w.left);
         } else if (!_timeRe.hasMatch(w.text) && w.text != '-' && parseDate(w.text) == null) {
           txt.add(w.text);
         }
@@ -1088,6 +1092,9 @@ _Result _lineStrategy(List<_Line> lines) {
     }
     if (amts.isEmpty) continue;
     final text = txt.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    // A line holding nothing but "pending" is a wrapped note unless it sits right of the amount
+    // (a status column); a row that also says "SUCCESS" is never failed.
+    final isFailed = !isSuccess && statusWords.any((s) => !s.$2 || (amountLeft != null && s.$1.left > amountLeft));
     if (isFailed) {
       failed++;
       continue;
@@ -1166,6 +1173,8 @@ final _statusWordRe = RegExp(
   r'^(failed|failure|declined|rejected|pending|cancell?ed|expired|reversed|unsuccessful|timed\s?out)\.?$',
   caseSensitive: false,
 );
+
+final _successRe = RegExp(r'^(success|successful|completed)\.?$', caseSensitive: false);
 
 /// Whether word [i] of line [l] is a failed/pending status rather than part of a note such as
 /// "pending rent": the status word sits alone in its cell (a column gap on both sides) or follows

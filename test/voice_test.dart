@@ -95,6 +95,19 @@ void main() {
       expect(p('got salary 30000').single.isDebit, isFalse);
       expect(p('got refund 300').single.isDebit, isFalse);
     });
+    test('other ways of saying money came in', () {
+      for (final t in [
+        'i got paid 5000',
+        'got paid 5000 by client',
+        'got bonus 5000',
+        'got 500 interest',
+        'got reimbursed 300',
+        'got cashback 50',
+      ]) {
+        expect(p(t).single.isDebit, isFalse, reason: t);
+      }
+      expect(p('got vegetables 200').single.isDebit, isTrue);
+    });
   });
 
   group('A1-14: dates', () {
@@ -116,6 +129,16 @@ void main() {
       final e = parseSpoken('cake 500 feb 30', now: DateTime(2026, 3, 10)).single;
       expect(e.date, DateTime(2026, 3, 10));
     });
+  });
+
+  test('two items without "and"', () {
+    final ds = p('tea 20 coffee 30');
+    expect(ds.map((d) => d.amount), [20, 30]);
+    expect(ds.map((d) => d.note), ['tea', 'coffee']);
+    expect(p('petrol 500 tea 40').map((d) => d.amount), [500, 40]);
+    expect(p('market 200 tea 30').map((d) => d.amount), [200, 30]);
+    expect(p('bought 2 shirts for 1500').single.amount, 1500);
+    expect(p('rent 12000 for 2 months').single.amount, 12000);
   });
 
   test('nothing to add', () {

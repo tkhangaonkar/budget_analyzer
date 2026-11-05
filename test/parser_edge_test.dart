@@ -43,6 +43,25 @@ void main() {
       expect(n.upiId, 'abc.traders');
       expect(n.note, isNull);
     });
+    test('extra segments after an UPPER-case note keep the first bank code', () {
+      for (final t in [
+        'UPI/DR/123456789012/RAVI/SBIN/ravi.k/RENT/OCT1/x',
+        'UPI/DR/123456789012/RAVI/SBIN/ravi.k/FOOD/ICIC/x',
+      ]) {
+        final n = parseNarration(t);
+        expect(n.payee, 'Ravi', reason: t);
+        expect(n.bankCode, 'SBIN', reason: t);
+        expect(n.upiId, 'ravi.k', reason: t);
+        expect(n.payeeKey, 'upi:ravi.k', reason: t);
+      }
+    });
+    test('a payee part that looks like a bank code is still part of the payee', () {
+      final n = parseNarration('UPI/DR/123456789012/RAM/SITA/YESB/ramsita.12/groc');
+      expect(n.payee, 'Ram/sita');
+      expect(n.bankCode, 'YESB');
+      expect(n.upiId, 'ramsita.12');
+      expect(n.note, 'groc');
+    });
     test('extra segments after the note still read the first one as the note', () {
       final n = parseNarration('UPI/DR/123456789012/RAVI/SBIN/ravi.k/rent/extra/x');
       expect(n.payee, 'Ravi');
@@ -125,6 +144,18 @@ void main() {
       expect(r.strategy, 'lines');
       expect(r.rows.map((x) => x.debit), [5000, 60]);
       expect(r.skippedFailed, 2);
+    });
+    test('a wrapped note line holding only "pending" fails neither its row nor the next one', () {
+      final r = parseStatementWords(
+        layout(xs, [
+          ['01/10/2026', 'Paid to RAVI rent', '₹5,000.00', 'SUCCESS'],
+          ['', 'pending'],
+          ['02/10/2026', 'Paid to SHOP', '₹20.00', 'SUCCESS'],
+        ]),
+      );
+      expect(r.strategy, 'lines');
+      expect(r.rows.map((x) => x.debit), [5000, 20]);
+      expect(r.skippedFailed, 0);
     });
   });
 

@@ -67,16 +67,21 @@ final _bankCodeRe = RegExp(r'^[A-Z]{4}$');
 // The trailing branch/terminal info SBI appends after the UPI string.
 final _tailRe = RegExp(r'\s*\d{9,}\s*AT\s*\d+.*$', caseSensitive: false);
 
-/// Index of the bank-code segment in `payee/bank/vpa/note`. The payee may itself contain "/"
-/// ("M/S SHARMA STORES"), so the layout is anchored from the right; when the segment there is
-/// not a bank code (a bank that appends extra segments), the first bank code after the payee wins.
+/// Index of the bank-code segment in `payee/bank/vpa/note`: the first bank-code-looking segment after
+/// the payee, so extra segments after the note ("RENT/OCT1/x") are ignored. The payee may itself contain
+/// "/" ("M/S SHARMA STORES", "RAM/SITA"): when the segment after a candidate is also a bank code, it
+/// cannot be the VPA, so the candidate was part of the payee and the next one is the bank.
 int _bankIndex(List<String> segs) {
   final n = segs.length;
-  if (n >= 4 && _bankCodeRe.hasMatch(segs[n - 3])) return n - 3;
-  for (var i = 1; i < n; i++) {
-    if (_bankCodeRe.hasMatch(segs[i])) return i;
+  var i = 1;
+  while (i < n && !_bankCodeRe.hasMatch(segs[i])) {
+    i++;
   }
-  return 1;
+  if (i >= n) return 1;
+  while (i + 2 < n && _bankCodeRe.hasMatch(segs[i + 1])) {
+    i++;
+  }
+  return i;
 }
 
 NarrationInfo parseNarration(String narration) {

@@ -147,10 +147,11 @@ const _notCountWords = {
   return (value: best.value, start: best.start, end: best.end, count: false);
 }
 
-// "got"/"get" mean money in only when money comes back: "got 200 from Tejas", "got salary".
+// "got"/"get" mean money in only next to a money-in word: "got 200 from Tejas", "got paid 5000",
+// "got 500 interest".
 // "got vegetables 200" is spending.
 final _creditRe = RegExp(
-  r'\b(received|receive|(?:got|get)(?=(?:\s+\S+){0,3}?\s+(?:from|salary|back|refund)\b)|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
+  r'\b(received|receive|(?:got|get)(?=(?:\s+\S+){0,3}?\s+(?:from|salary|back|refund\w*|paid|bonus|interest|reimburs\w*|cashback|dividend|credited|returned|stipend|pension)\b)|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
 );
 const _months = {
   'jan': 1,
@@ -301,6 +302,31 @@ const _filler = {
   'then',
 };
 
+final _pairRe = RegExp(r'([a-z][a-z ]*?)\s+((?:₹|rs\.? ?)?\d+(?:\.\d{1,2})?(?: ?(?:rs|rupees?|bucks))?)(?=\s|$)');
+
+final _monthWordRe = RegExp(
+  r'^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t|tember)?|oct(ober)?|nov(ember)?|dec(ember)?)$',
+);
+
+/// "tea 20 coffee 30" (no "and"): a run of `<words> <amount>` pairs, each naming something, is one payment
+/// per pair. "bought 2 shirts for 1500" is not split: "bought" alone names nothing.
+List<String> _splitPairs(String piece) {
+  final t = piece.trim();
+  final pairs = <String>[];
+  var pos = 0;
+  for (final m in _pairRe.allMatches(t)) {
+    if (m.start != pos && t.substring(pos, m.start).trim().isNotEmpty) return [piece];
+    final words = m.group(1)!.split(' ').where((w) => w.isNotEmpty);
+    // "feb 30" left over from an impossible date names nothing either
+    bool naming(String w) => !_filler.contains(w) && !_monthWordRe.hasMatch(w);
+    if (!words.any(naming)) return [piece];
+    pairs.add(m.group(0)!.trim());
+    pos = m.end;
+  }
+  if (pairs.length < 2 || t.substring(pos).trim().isNotEmpty) return [piece];
+  return pairs;
+}
+
 /// Parses one or more transactions from a sentence.
 List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categorizer}) {
   now ??= DateTime.now();
@@ -316,7 +342,7 @@ List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categori
 
   // Split "40 for tea and 100 for snacks" into parts that each carry an amount.
   final parts = <String>[];
-  final pieces = rest.split(RegExp(r'\b(?:and|also|plus|then)\b|,(?!\d)'));
+  final pieces = [for (final p in rest.split(RegExp(r'\b(?:and|also|plus|then)\b|,(?!\d)'))) ..._splitPairs(p)];
   var buf = '';
   for (final p in pieces) {
     // a piece with only a count ("bought 2 shirts") belongs with the next one
