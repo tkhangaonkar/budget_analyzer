@@ -7,4 +7,12 @@ Source: owner conversation, 2026-11-04, unless noted.
 - As of tkhangaonkar/budget_analyzer@08b6c4b, payments seen in both the bank statement and the UPI app statement are merged: amounts come
   from the bank, the note comes from the app. This works around SBI's 4-character notes; see
   [sbi-statements.md](sbi-statements.md).
+- On 2026-11-05 WP4 ([docs/PLAN.md](../PLAN.md) A1-10, A1-16) changed how app-style exports are read in
+  tkhangaonkar/budget_analyzer@1f6924d on branch `wp-lane-b` (not yet merged). As of that commit:
+  - With a single Amount column and no sign, type or balance column, the direction comes from any other text in
+    the row (e.g. a "Mode" column with "UPI CR"). Rows still without a direction count as spent and the import
+    shows a warning. Before it, money received was silently counted as spending.
+  - Without a table header, a row counts as failed only when "failed"/"pending"/… stands alone in its cell or
+    follows "Status". Before it, a note such as "pending rent" dropped the payment. POP's own Status column is
+    read by the table strategy and was not affected.
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).
