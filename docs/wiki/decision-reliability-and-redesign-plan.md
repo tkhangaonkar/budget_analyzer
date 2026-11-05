@@ -16,5 +16,8 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
   on branch `wp-lane-c`. See [ui-correctness-fixes.md](ui-correctness-fixes.md) and [design-system.md](design-system.md).
   The Dark/Light/System setting moved to WP10 because it needs `app_state.dart`.
 - On 2026-11-05 WP4 (reviewed in 2 rounds) and WP5+WP6 (reviewed) merged into ui-redesign at tkhangaonkar/budget_analyzer@3d7a5a9.
+- On 2026-11-05 WP2 (tkhangaonkar/budget_analyzer@1f6196b) and WP3 (tkhangaonkar/budget_analyzer@59ab6b7) were
+  committed on branch `wp-lane-a` (lane A). See [persistence-and-backups.md](persistence-and-backups.md) and
+  [categorizer-and-merge.md](categorizer-and-merge.md).
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).

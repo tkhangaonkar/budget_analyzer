@@ -27,6 +27,8 @@
 - [sbi-statements.md](sbi-statements.md): SBI (YONO) statement quirks, the 2026-11-03 template-independent parser rewrite and 2026-11-05 WP4 parser fixes.
 - [pop-upi-statements.md](pop-upi-statements.md): POP UPI statement format and merging app notes with bank payments.
 - [voice-input.md](voice-input.md): how spoken/typed entries become transactions; 2026-11-05 WP4 fixes (amount vs count, "got", dates).
+- [persistence-and-backups.md](persistence-and-backups.md): data file and backup format; 2026-11-05 WP2 decisions (all-or-nothing restore, corrupt file kept aside, serialised saves, `.bak`).
+- [categorizer-and-merge.md](categorizer-and-merge.md): 2026-11-05 WP3 categorizer rules (rule kind vs direction, whole-word keywords, charges, note prefixes) and bank/app merge scoring.
 
 ## Recurring problems
 

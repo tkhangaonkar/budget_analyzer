@@ -22,4 +22,6 @@ Source: owner conversation, 2026-11-04, unless noted.
     the amount always wins over "completed"/"success" elsewhere in the row ("Paid to ABC course completed ₹20.00
     FAILED" is skipped). These rows are in `test/parser_corpus_test.dart`; see
     [parser-regressions.md](parser-regressions.md).
+- On 2026-11-05, tkhangaonkar/budget_analyzer@59ab6b7 stopped generic shop words ("store", "pvt", ...) from
+  counting as a shared payee name in the merge score; see [categorizer-and-merge.md](categorizer-and-merge.md).
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).
