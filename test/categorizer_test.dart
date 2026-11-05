@@ -32,6 +32,19 @@ void main() {
       ('Paytm paytm-swiggyinstamart@paytm', 'food'),
       ('Netflix netflix@hd', 'entertainment'),
       ('Kfc kfc.india@hdfc', 'food'),
+      // brands that sit inside joined VPAs and names
+      ('Recharge myjio@sbi', 'bills'),
+      ('Trip uberindia@axis', 'transport'),
+      ('Chaipoint', 'food'),
+      ('PVRINOX', 'entertainment'),
+      ('Movies inoxleisure@icici', 'entertainment'),
+      ('Ride olamoney@ybl', 'transport'),
+      // ...without bringing back substring false positives
+      ('Chaitanya Rao', null),
+      ('Rajiv Mehta', null),
+      ('Steam steamgames@ybl', null),
+      ('Tubers Farm', null),
+      ('Kolar Traders', null),
     ]) {
       test('"$text" -> $want', () => expect(_c.categoryForMerchant(text), want));
     }

@@ -70,6 +70,8 @@ const merchantKeywords = <String, String>{
   'dhaba': 'food',
   'canteen': 'food',
   'chai': 'food',
+  'chaipoint': 'food',
+  'chaayos': 'food',
   'bigbasket': 'groceries',
   'blinkit': 'groceries',
   'zepto': 'groceries',
@@ -84,6 +86,7 @@ const merchantKeywords = <String, String>{
   'instamart': 'groceries',
   'uber': 'transport',
   'olacabs': 'transport',
+  'ola': 'transport',
   'rapido': 'transport',
   'irctc': 'transport',
   'redbus': 'transport',
@@ -156,11 +159,25 @@ const merchantKeywords = <String, String>{
   'udemy': 'education',
 };
 
+/// Short brand keywords that are distinctive enough to match anywhere ("myjio@sbi", "PVRINOX").
+const _shortBrandsAnywhere = {'jio', 'pvr', 'inox'};
+
+/// Short brand keywords that may start a joined word ("uberindia@axis", "olamoney") but not end one ("tubers").
+const _shortBrandsPrefix = {'uber', 'ola'};
+
 /// Keywords of 4 letters or fewer ("vi", "lic", "tea") must be whole words, or "Ravi" is Bills and
-/// "Public" is Investments. Longer ones may sit inside a VPA ("paytm-swiggyinstamart@paytm").
+/// "Public" is Investments; a few brands are exempt above. Longer keywords may sit inside a VPA
+/// ("paytm-swiggyinstamart@paytm").
 final _merchantPatterns = [
   for (final e in merchantKeywords.entries)
-    (RegExp(e.key.length <= 4 ? '(?<![a-z0-9])${RegExp.escape(e.key)}(?![a-z0-9])' : RegExp.escape(e.key)), e.value),
+    (
+      RegExp(switch (e.key) {
+        final k when k.length > 4 || _shortBrandsAnywhere.contains(k) => RegExp.escape(k),
+        final k when _shortBrandsPrefix.contains(k) => '(?<![a-z0-9])${RegExp.escape(k)}',
+        final k => '(?<![a-z0-9])${RegExp.escape(k)}(?![a-z0-9])',
+      }),
+      e.value,
+    ),
 ];
 
 /// Bank charge words, but not inside "RECHARGE" or "COFFEE".
