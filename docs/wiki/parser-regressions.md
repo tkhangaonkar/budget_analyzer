@@ -17,5 +17,11 @@ Source: WP4 reviews on branch `wp-lane-b`, 2026-11-05 (coordinator messages rela
   (54 sentences) and `test/parser_corpus_test.dart` (12 narrations, 6 synthetic row sets), holding every case
   any test or review has used. [CODING_STANDARDS.md](../../CODING_STANDARDS.md) requires every parser or voice
   change to add its cases there and keep all existing rows passing.
+- Review-process lesson, recorded on 2026-11-05 (from the chief of staff): lane B's second fix round
+  regressed other phrasings (the cases above, fixed in tkhangaonkar/budget_analyzer@d4a43e1) because optional nits were bundled into a
+  required-fix round ("fix if small"). Policy: fix rounds on rule-based code (parser, voice, categorizer) take only
+  required findings; optional nits wait for a separate change backed by the corpus tests. Independent reviewers
+  caught a data-loss bug in lane A (`.bak` overwritten after a corrupt load, fixed in
+  tkhangaonkar/budget_analyzer@1771a79): keep a separate reviewer for every lane.
 - Related: [voice-input.md](voice-input.md), [sbi-statements.md](sbi-statements.md),
   [pop-upi-statements.md](pop-upi-statements.md).

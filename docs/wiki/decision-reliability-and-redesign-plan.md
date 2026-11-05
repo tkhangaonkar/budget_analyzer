@@ -19,5 +19,7 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
 - On 2026-11-05 WP2 (tkhangaonkar/budget_analyzer@1f6196b) and WP3 (tkhangaonkar/budget_analyzer@59ab6b7) were
   committed on branch `wp-lane-a` (lane A). See [persistence-and-backups.md](persistence-and-backups.md) and
   [categorizer-and-merge.md](categorizer-and-merge.md).
+- On 2026-11-05 WP2+WP3 merged into ui-redesign at tkhangaonkar/budget_analyzer@60604ad; the follow-up
+  tkhangaonkar/budget_analyzer@da99705 stopped bare "ola" from matching names such as "Olakkal Stores".
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).
