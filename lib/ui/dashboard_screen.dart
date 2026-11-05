@@ -9,6 +9,7 @@ import '../logic/analytics.dart';
 import '../main.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'theme.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -411,7 +412,7 @@ class _TrendChart extends StatelessWidget {
                     reservedSize: 22,
                     getTitlesWidget: (v, meta) => SideTitleWidget(
                       meta: meta,
-                      child: Text(months[v.toInt()].short, style: theme.textTheme.bodySmall),
+                      child: Text(safeIndex(months, v.toInt())?.short ?? '', style: theme.textTheme.bodySmall),
                     ),
                   ),
                 ),

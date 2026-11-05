@@ -65,7 +65,10 @@ class BudgetApp extends StatelessWidget {
 /// Asks for fingerprint / screen lock when app lock is on.
 class LockGate extends StatefulWidget {
   final Widget child;
-  const LockGate({super.key, required this.child});
+
+  /// Shows the system unlock prompt; returns true when unlocked. Tests pass a fake.
+  final Future<bool> Function()? authenticate;
+  const LockGate({super.key, required this.child, this.authenticate});
   @override
   State<LockGate> createState() => _LockGateState();
 }
@@ -73,6 +76,9 @@ class LockGate extends StatefulWidget {
 class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   bool _unlocked = false;
   bool _asking = false;
+
+  /// The prompt opens by itself once per lock. After a cancel only the Unlock button asks again (PLAN.md A1-5).
+  bool _autoAsked = false;
   DateTime? _pausedAt;
 
   @override
@@ -93,7 +99,10 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed && _pausedAt != null) {
       // re-lock after 2 minutes in background
       if (DateTime.now().difference(_pausedAt!) > const Duration(minutes: 2)) {
-        setState(() => _unlocked = false);
+        setState(() {
+          _unlocked = false;
+          _autoAsked = false;
+        });
       }
     }
   }
@@ -102,11 +111,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     if (_asking) return;
     _asking = true;
     try {
-      final auth = LocalAuthentication();
-      final supported = await auth.isDeviceSupported();
-      final ok =
-          !supported ||
-          await auth.authenticate(localizedReason: 'Unlock Budget Analyzer', persistAcrossBackgrounding: true);
+      final ok = await (widget.authenticate ?? _systemAuth)();
       if (mounted) setState(() => _unlocked = ok);
     } catch (_) {
       if (mounted) setState(() => _unlocked = false);
@@ -115,12 +120,21 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     }
   }
 
+  static Future<bool> _systemAuth() async {
+    final auth = LocalAuthentication();
+    if (!await auth.isDeviceSupported()) return true;
+    return auth.authenticate(localizedReason: 'Unlock Budget Analyzer', persistAcrossBackgrounding: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     if (!s.loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!s.appLock || _unlocked) return widget.child;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
+    if (!_autoAsked) {
+      _autoAsked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
+    }
     return Scaffold(
       body: Center(
         child: Column(
@@ -145,6 +159,13 @@ class HomeShell extends StatefulWidget {
 }
 
 class HomeShellState extends State<HomeShell> {
+  /// The shell's state from [context], which may be the shell's own context (as the Add button passes)
+  /// or one below it. `findAncestorStateOfType` alone skips the shell's own element (PLAN.md A1-6).
+  static HomeShellState? maybeOf(BuildContext context) {
+    if (context is StatefulElement && context.state is HomeShellState) return context.state as HomeShellState;
+    return context.findAncestorStateOfType<HomeShellState>();
+  }
+
   int index = 0;
   final txKey = GlobalKey<TransactionsScreenState>();
 

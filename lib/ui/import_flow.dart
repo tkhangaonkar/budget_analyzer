@@ -11,12 +11,20 @@ import '../main.dart';
 import '../parser/pdf_reader.dart';
 import '../parser/statement_parser.dart';
 
+Future<Uint8List?> _pickPdf() async {
+  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
+  if (files.isEmpty) return null;
+  return files.first.xFile.readAsBytes();
+}
+
+/// Lets the user choose a statement PDF and returns its bytes, or null when cancelled. Tests replace it.
+@visibleForTesting
+Future<Uint8List?> Function() pickStatementPdf = _pickPdf;
+
 Future<void> importStatement(BuildContext context) async {
   final state = context.read<AppState>();
-  final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
-  if (files.isEmpty || !context.mounted) return;
-  final Uint8List bytes = await files.first.xFile.readAsBytes();
-  if (!context.mounted) return;
+  final bytes = await pickStatementPdf();
+  if (bytes == null || !context.mounted) return;
 
   String? password;
   ParseResult? result;
@@ -107,7 +115,7 @@ Future<void> importStatement(BuildContext context) async {
     ),
   );
   if (review == true && context.mounted) {
-    context.findAncestorStateOfType<HomeShellState>()?.openTransactions(uncategorizedOnly: true);
+    HomeShellState.maybeOf(context)?.openTransactions(uncategorizedOnly: true);
   }
 }
 

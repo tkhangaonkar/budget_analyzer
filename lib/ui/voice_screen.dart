@@ -144,17 +144,25 @@ class _VoiceScreenState extends State<VoiceScreen> {
     _bot(drafts.length == 1 ? 'Got it – check and save:' : 'I found ${drafts.length} transactions:', drafts);
   }
 
+  /// Drafts whose save is in flight, so a double tap adds one transaction (PLAN.md A1-18).
+  final _saving = <VoiceDraft>{};
+
   Future<void> _save(_Msg m, VoiceDraft d) async {
+    if (m.saved.containsKey(d) || !_saving.add(d)) return;
     final s = context.read<AppState>();
-    final t = await s.addManual(
-      date: d.date,
-      amount: d.amount,
-      isDebit: d.isDebit,
-      payee: d.payee,
-      note: d.note,
-      category: d.category,
-    );
-    setState(() => m.saved[d] = t);
+    try {
+      final t = await s.addManual(
+        date: d.date,
+        amount: d.amount,
+        isDebit: d.isDebit,
+        payee: d.payee,
+        note: d.note,
+        category: d.category,
+      );
+      if (mounted) setState(() => m.saved[d] = t);
+    } finally {
+      _saving.remove(d);
+    }
   }
 
   Future<void> _edit(_Msg m, VoiceDraft d) async {
@@ -327,7 +335,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     TextButton(
                       onPressed: () async {
                         await s.deleteTxn(saved);
-                        setState(() => m.saved.remove(d));
+                        if (mounted) setState(() => m.saved.remove(d));
                       },
                       child: const Text('Undo'),
                     ),

@@ -354,11 +354,16 @@ List<Insight> buildInsights({
   if (weDays > 0 && wdDays > 0) {
     final weAvg = we / weDays, wdAvg = wd / wdDays;
     if (weAvg > wdAvg * 1.5 && we > 1000) {
+      // With no weekday spend the ratio is infinite, so say it in words (PLAN.md A1-20).
       out.add(
         Insight(
           InsightLevel.info,
-          'Weekends cost you ${(weAvg / wdAvg).toStringAsFixed(1)}× more per day',
-          '${money(weAvg)}/day on weekends vs ${money(wdAvg)}/day on weekdays.',
+          wdAvg <= 0
+              ? 'All your spending was on weekends'
+              : 'Weekends cost you ${(weAvg / wdAvg).toStringAsFixed(1)}× more per day',
+          wdAvg <= 0
+              ? '${money(weAvg)}/day on weekends and nothing on weekdays.'
+              : '${money(weAvg)}/day on weekends vs ${money(wdAvg)}/day on weekdays.',
         ),
       );
     }
