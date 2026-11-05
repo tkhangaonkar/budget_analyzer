@@ -34,3 +34,4 @@
 - [release-and-signing.md](release-and-signing.md): how release APKs are built, versioned and signed.
 - [cloud-environment.md](cloud-environment.md): the "budget_analyzer" cloud environment and why APKs only come from CI.
 - [weekly-check-up.md](weekly-check-up.md): the Monday scheduled check-up task and what it does.
+- [tooling-gate.md](tooling-gate.md): 2026-11-05 WP1 tooling gate: `tool/check.sh`, lints, PR check workflow, `build-apk.yml` paths-ignore.
