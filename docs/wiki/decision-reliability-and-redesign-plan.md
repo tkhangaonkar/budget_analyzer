@@ -15,5 +15,6 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
 - On 2026-11-05 lane C landed WP5 (tkhangaonkar/budget_analyzer@f54f475) and WP6 (tkhangaonkar/budget_analyzer@246a7cf)
   on branch `wp-lane-c`. See [ui-correctness-fixes.md](ui-correctness-fixes.md) and [design-system.md](design-system.md).
   The Dark/Light/System setting moved to WP10 because it needs `app_state.dart`.
+- On 2026-11-05 WP4 (reviewed in 2 rounds) and WP5+WP6 (reviewed) merged into ui-redesign at tkhangaonkar/budget_analyzer@3d7a5a9.
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).
