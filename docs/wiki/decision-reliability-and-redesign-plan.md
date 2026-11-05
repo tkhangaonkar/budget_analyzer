@@ -12,5 +12,8 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
   3. WP6 to WP11 UI: theme layer, then dashboard and screens, then docs refresh last.
 - Status as of 2026-11-05: plan awaiting owner approval.
 - On 2026-11-05 the owner approved the plan; WP1 landed in tkhangaonkar/budget_analyzer@9fb1e34 (branch `ui-redesign`). See [tooling-gate.md](tooling-gate.md).
+- On 2026-11-05 lane C landed WP5 (tkhangaonkar/budget_analyzer@f54f475) and WP6 (tkhangaonkar/budget_analyzer@246a7cf)
+  on branch `wp-lane-c`. See [ui-correctness-fixes.md](ui-correctness-fixes.md) and [design-system.md](design-system.md).
+  The Dark/Light/System setting moved to WP10 because it needs `app_state.dart`.
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).

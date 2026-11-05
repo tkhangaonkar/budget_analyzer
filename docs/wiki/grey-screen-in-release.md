@@ -14,4 +14,6 @@ Source: owner conversation, 2026-11-05.
     (see `test/pie_tap_test.dart` as of tkhangaonkar/budget_analyzer@4013196).
 - On 2026-11-05, docs/PLAN.md proposed a `safeIndex` lint check for chart callbacks; see
   [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).
+- On 2026-11-05 `safeIndex` landed in `lib/ui/theme.dart` and `test/standards_test.dart` began checking chart
+  callbacks for direct indexing (tkhangaonkar/budget_analyzer@246a7cf); see [design-system.md](design-system.md).
 - Related: [release-and-signing.md](release-and-signing.md).

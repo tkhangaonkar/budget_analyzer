@@ -1,0 +1,64 @@
+# Design system (theme tokens and shared widgets)
+
+Source: [docs/PLAN.md](../PLAN.md) section B1 and work package 6; implementation in
+tkhangaonkar/budget_analyzer@246a7cf on branch `wp-lane-c` (2026-11-05). Style reference: an image the owner shared
+on 2026-11-05 (dark navy, soft blue radial glow, electric-blue gradients, glassy rounded cards, thin hero amount,
+pill buttons, floating pill nav). Only the style was taken from it.
+
+## Tokens (as of tkhangaonkar/budget_analyzer@246a7cf)
+
+- `lib/ui/theme.dart` holds `AppTokens`, a `ThemeExtension` with `AppTokens.dark` and `AppTokens.light`. Widgets
+  read it with `AppTokens.of(context)`.
+- Dark: background `#05070F`; radial glow `#1846C8` into `#0B1A3A`; glass card fill blue-white at 6% with a 1px
+  blue-white border at 12%; opaque `sheet` `#0C1327` for sheets, dialogs, menus and the nav; primary `#2F7BFF`;
+  CTA gradient `#3B82F6 → #1D4ED8 → #4F46E5`; text hi `#F5F7FF`, mid 64%, lo 40%; success `#2BD47D`,
+  danger `#FF5C6C`, warn `#FFB648`; cyan accent `#22D3EE`; chart palette of 6 blues plus the cyan.
+- Light: background `#F3F6FC`, a faint blue glow, navy-4% glass, white sheets, darker success/danger/warn for
+  contrast.
+- Radii `rSm 12`, `rMd 20`, `rLg 28`, `rPill 999`; spacing `s1 4`, `s2 8`, `s3 12`, `s4 16`, `s6 24`.
+- Text styles: `heroAmount` (44, w300, tabular figures), `amount` (w600, tabular), `title`, `label`, `caption`.
+- `categoryColor(argb)` keeps a category's hue but lifts its lightness on the dark background.
+- `buildTheme(Brightness)` builds `ThemeData` from the tokens: transparent scaffold and app bar, glass cards,
+  opaque sheets and dialogs, pill chips, segmented buttons, filled buttons and inputs, floating snack bars,
+  flat FAB.
+- `main.dart` uses `buildTheme` for both brightnesses with `themeMode: ThemeMode.dark` by default and wraps every
+  route in `GlowBackground` through `MaterialApp.builder`. `BudgetApp(themeMode:)` lets tests render the light theme.
+
+## Widgets (as of tkhangaonkar/budget_analyzer@246a7cf)
+
+`GlowBackground`, `GlassCard` (same API as `SectionCard`, plus `onTap`, no `BackdropFilter`), `GradientButton`,
+`PillButton`, `PillNavBar` + `PillNavItem` (icon-only, tooltip and Semantics label per tab, glowing gradient circle
+on the selected tab, keeps the `selectedIndex`/`onSelected` API), `HeroAmount` (dimmed paise, change chip with an
+arrow icon), `Sparkline` (1.5px gradient stroke, no axes), `IconBadge`, `MoneyText`, `ChartStyle` (shared fl_chart
+tooltip, baseline and bar gradient), and `safeIndex`. `lib/logic/analytics.dart` gained `categoryTrend` and
+`monthToDateDelta` for sparklines and the hero delta. Tests: `test/theme_widgets_test.dart` (each widget in both
+brightnesses) and `test/analytics_helpers_test.dart`.
+
+## Rules
+
+- Only `lib/ui/theme.dart` may use `Color(0x…)`, `Colors.*` (other than `Colors.transparent`) or `FontWeight.*`.
+  `test/standards_test.dart` checks this. Screens not yet migrated are listed in its `notYetMigrated` allow-list;
+  WP7 to WP10 remove their files. A second test fails when a listed file is already clean, so the list can only
+  shrink. Planned end state: an empty list.
+- Every chart callback (`getTitlesWidget`, `touchCallback`, `getTooltipItem`) indexes lists only through
+  `safeIndex`. The same test checks this in all of `lib/ui`. Background:
+  [grey-screen-in-release.md](grey-screen-in-release.md).
+- Do not use `▲`/`▼` or other symbols that system Roboto lacks: they render as empty boxes. On 2026-11-05 the
+  first gallery render showed a box for `▼`, so `HeroAmount` uses `Icons.arrow_drop_up`/`arrow_drop_down`.
+
+## Visual check (2026-11-05)
+
+- `SHOTS=1 flutter test --update-goldens test/theme_widgets_test.dart` writes `test/shots/gallery_dark.png` and
+  `gallery_light.png` (gitignored). On 2026-11-05 the dark gallery matched the reference style: navy glow,
+  glass cards with light borders, thin hero amount with dimmed paise, pill quick actions, a gradient CTA and a
+  floating pill nav with a gradient selected circle.
+- The flutter test renderer draws `BoxShadow` without blur, so CTA and nav glows look like hard bands in goldens.
+  Judge glow on a device.
+
+## Deferred
+
+- The Dark/Light/System setting (stored as `theme` in the AppState JSON) needs `lib/data/app_state.dart`, which
+  lane A owned on 2026-11-05. It moves to WP10 with the More screen's Appearance row.
+
+Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
+[tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
