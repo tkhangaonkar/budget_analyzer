@@ -56,5 +56,16 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
 - The data file gained `onboarded` (bool). A file without it loads as `true`, so existing users never see
   the welcome screen. Round-trip tests in `test/persistence_test.dart`; banner tests in `test/dashboard_test.dart`.
 
+## Appearance setting (WP10, 2026-11-05)
+
+- As of tkhangaonkar/budget_analyzer@5e1109b the data file and backups gained `theme`: `"dark"`, `"light"`
+  or `"system"` (`AppState.themeMode`, set from More → Appearance). A file without the key, or with any
+  other value or type, loads as dark (the default) and is not rejected, so files and backups from older
+  builds load unchanged. A restored backup applies its theme; an old backup restores as dark.
+- The acceptance rule is unchanged: a foreign file with a `theme` key but no int `v` and list `txns` is still
+  rejected and leaves data and theme intact. `main.dart`'s `BudgetApp` follows `AppState.themeMode` unless a
+  test passes `themeMode`. Tests: the `theme` group in `test/persistence_test.dart` and
+  `test/more_voice_import_test.dart`.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

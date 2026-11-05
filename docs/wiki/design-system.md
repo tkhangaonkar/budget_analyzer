@@ -72,7 +72,8 @@ brightnesses) and `test/analytics_helpers_test.dart`.
 ## Deferred
 
 - The Dark/Light/System setting (stored as `theme` in the AppState JSON) needs `lib/data/app_state.dart`, which
-  lane A owned on 2026-11-05. It moves to WP10 with the More screen's Appearance row.
+  lane A owned on 2026-11-05. It moves to WP10 with the More screen's Appearance row. Done in WP10
+  (tkhangaonkar/budget_analyzer@5e1109b, below).
 
 ## WP7: shell, nav and Dashboard (2026-11-05)
 
@@ -102,6 +103,34 @@ Implementation in tkhangaonkar/budget_analyzer@0b13083 on branch `wp7`. As of th
   `SHOTS=1 flutter test --update-goldens test/ui_smoke_test.dart` (Roboto Light/Regular/Medium/Bold loaded).
   On 2026-11-05 a review of the renders led to a muted Uncategorized colour (the default grey dominated the
   donut) and to hiding the per-category delta when there is no previous month (it read "new" on every row).
+
+## WP10: voice, More, import flow and add menu (2026-11-05)
+
+Implementation in tkhangaonkar/budget_analyzer@5e1109b on branch `wp10`. As of that commit:
+
+- Voice (`voice_screen.dart`): bot bubbles are raised glass with a small assistant `IconBadge`, user bubbles
+  use the CTA gradient. The mic is a round gradient button with a glow (red while listening; tooltip "Speak" /
+  "Stop listening"). Draft cards are `GlassCard`s with `MoneyText` and a `GradientButton` Save; Discard, Edit,
+  Save (double-tap guard from WP5) and Undo are unchanged. The Save button sits in an `Expanded`: a fixed
+  row overflowed at 313px with the test font on 2026-11-05.
+- More (`more_screen.dart`): no app bar; a "More" header and grouped `GlassSection`s (Add payments,
+  Organise, Appearance, Your data, Security) plus a "Private by design" card. It pads its own list for the
+  floating nav, so the shell (`main.dart`) no longer wraps tab 4. Appearance is a `SegmentedButton` (Dark,
+  Light, System). Tags, Remembered payees and Accounts use the same rows; removals use a red
+  `confirmDestructive` dialog; the add-category palette is drawn with `categoryColor` (no `Color(int)`).
+- Import (`import_flow.dart`): password, "No transactions found" and the result are glass sheets; the
+  result (`ImportSummarySheet`) lists account/period, matched, skipped and uncategorized as rows, warnings in
+  red with an icon (no `⚠`, which Roboto lacks), and "Categorize now" as the gradient CTA when needed.
+  `ImportDebugScreen` shows the lines in a monospace glass card, with Copy.
+- Add menu (`add_menu.dart`): a glass sheet with three large rows.
+- New in `theme.dart` (WP10 section at the end): `GlassSection`, `GlassListTile`, `showGlassSheet` (draws its
+  own drag handle so the top glow covers the whole sheet; a separate handle left a visible band in the
+  2026-11-05 render) and `SheetHeader`.
+- `voice_screen.dart`, `more_screen.dart` and `import_flow.dart` left `notYetMigrated`, which is now typed
+  `<String>{}` so it stays a Set when the last entries (WP8, WP9) go.
+- Screenshots: `docs/screenshots/voice_dark.png`, `more_dark.png`, `more_light.png` from
+  `SHOTS=1 flutter test --update-goldens test/more_voice_import_test.dart` (also writes import summary and add
+  menu renders in both themes to `test/shots/`).
 
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
