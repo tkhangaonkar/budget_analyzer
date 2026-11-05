@@ -49,69 +49,79 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final t = AppTokens.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppTokens.s6),
-          child: Column(
-            children: [
-              const SizedBox(height: AppTokens.s4),
-              GlassPill(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                child: Text('Budget Analyzer', style: t.caption.copyWith(color: t.textMid)),
-              ),
-              const SizedBox(height: AppTokens.s6),
-              ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (r) =>
-                    LinearGradient(colors: [t.textHi, t.chart[1], t.primary]).createShader(Offset.zero & r.size),
-                child: Text('Know where your\nmoney went', textAlign: TextAlign.center, style: t.display),
-              ),
-              const Expanded(child: _GlowArt()),
-              SizedBox(
-                height: 116,
-                child: PageView(
-                  controller: _pages,
-                  onPageChanged: (i) => setState(() => _page = i),
-                  children: [
-                    for (final (icon, title, text) in WelcomeScreen.pages)
-                      // Scrolls (never by the user) instead of overflowing with very large text.
-                      SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(icon, size: 18, color: t.primary),
-                                const SizedBox(width: AppTokens.s2),
-                                Flexible(child: Text(title, style: t.title.copyWith(fontSize: 17))),
-                              ],
-                            ),
-                            const SizedBox(height: AppTokens.s2),
-                            Text(text, textAlign: TextAlign.center, style: t.body),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              _Dots(count: WelcomeScreen.pages.length, index: _page),
-              const SizedBox(height: AppTokens.s6),
-              GradientButton(
-                label: 'Import statement',
-                icon: Icons.picture_as_pdf_outlined,
-                onPressed: widget.onImport,
-              ),
-              const SizedBox(height: AppTokens.s2),
-              TextButton(
-                onPressed: widget.onSkip,
-                style: TextButton.styleFrom(foregroundColor: t.textMid, minimumSize: const Size(120, 48)),
-                child: Text('Skip', style: t.label.copyWith(color: t.textMid)),
-              ),
-              const SizedBox(height: AppTokens.s2),
-            ],
+        // At normal sizes the content fills the screen and the glow takes the spare height. With little room
+        // (small phones, large text) it scrolls instead of overflowing. The intrinsic pass is cheap here:
+        // every child has a fixed or text height (the PageView sits in a fixed-height box).
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: AppTokens.s6),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: IntrinsicHeight(child: _content(context, t)),
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _content(BuildContext context, AppTokens t) {
+    return Column(
+      children: [
+        const SizedBox(height: AppTokens.s4),
+        GlassPill(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text('Budget Analyzer', style: t.caption.copyWith(color: t.textMid)),
+        ),
+        const SizedBox(height: AppTokens.s6),
+        ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) =>
+              LinearGradient(colors: [t.textHi, t.chart[1], t.primary]).createShader(Offset.zero & r.size),
+          child: Text('Know where your\nmoney went', textAlign: TextAlign.center, style: t.display),
+        ),
+        Expanded(
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 96), child: const _GlowArt()),
+        ),
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(116),
+          child: PageView(
+            controller: _pages,
+            onPageChanged: (i) => setState(() => _page = i),
+            children: [
+              for (final (icon, title, text) in WelcomeScreen.pages)
+                // Scrolls (never by the user) instead of overflowing with very large text.
+                SingleChildScrollView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(icon, size: 18, color: t.primary),
+                          const SizedBox(width: AppTokens.s2),
+                          Flexible(child: Text(title, style: t.title.copyWith(fontSize: 17))),
+                        ],
+                      ),
+                      const SizedBox(height: AppTokens.s2),
+                      Text(text, textAlign: TextAlign.center, style: t.body),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        _Dots(count: WelcomeScreen.pages.length, index: _page),
+        const SizedBox(height: AppTokens.s6),
+        GradientButton(label: 'Import statement', icon: Icons.picture_as_pdf_outlined, onPressed: widget.onImport),
+        const SizedBox(height: AppTokens.s2),
+        TextButton(
+          onPressed: widget.onSkip,
+          style: TextButton.styleFrom(foregroundColor: t.textMid, minimumSize: const Size(120, 48)),
+          child: Text('Skip', style: t.label.copyWith(color: t.textMid)),
+        ),
+        const SizedBox(height: AppTokens.s2),
+      ],
     );
   }
 }

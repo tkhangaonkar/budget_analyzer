@@ -409,8 +409,15 @@ List<Insight> buildInsights({
 }
 
 /// Net spend (expenses minus refunds) in [categoryId] for the [n] months ending with [endMonth], oldest first.
-/// Feeds the category sparklines (docs/PLAN.md B1).
-List<double> categoryTrend(Iterable<Txn> txns, String categoryId, Month endMonth, {int n = 6}) {
+/// Feeds the category sparklines (docs/PLAN.md B1). With [fromFirstData], the months before the first one with
+/// spending in the category are dropped, so a new category does not draw as flat-then-jump.
+List<double> categoryTrend(
+  Iterable<Txn> txns,
+  String categoryId,
+  Month endMonth, {
+  int n = 6,
+  bool fromFirstData = false,
+}) {
   final months = <Month>[];
   var m = endMonth;
   for (var i = 0; i < n; i++) {
@@ -423,7 +430,9 @@ List<double> categoryTrend(Iterable<Txn> txns, String categoryId, Month endMonth
     final i = months.indexOf(Month.of(t.date));
     if (i >= 0) out[i] += t.spend;
   }
-  return out;
+  if (!fromFirstData) return out;
+  final first = out.indexWhere((x) => x != 0);
+  return first < 0 ? <double>[] : out.sublist(first);
 }
 
 /// Change in spending of [cur] against [prev], comparing like for like: when [today] falls in [cur],

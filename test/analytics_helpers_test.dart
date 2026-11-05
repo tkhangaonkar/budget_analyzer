@@ -40,6 +40,13 @@ void main() {
       expect(categoryTrend(t, 'food', const Month(2026, 1), n: 3), [0, 10, 20]);
       expect(categoryTrend(const [], 'food', const Month(2026, 1)), List.filled(6, 0.0));
     });
+
+    test('fromFirstData drops the months before the category first had spending', () {
+      expect(categoryTrend(txns, 'food', const Month(2026, 11), fromFirstData: true), [200, 0, 120]);
+      final one = [_t(DateTime(2026, 11, 2), 100)];
+      expect(categoryTrend(one, 'food', const Month(2026, 11), fromFirstData: true), [100]);
+      expect(categoryTrend(const [], 'food', const Month(2026, 11), fromFirstData: true), isEmpty);
+    });
   });
 
   group('monthToDateDelta', () {

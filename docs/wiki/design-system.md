@@ -103,5 +103,14 @@ Implementation in tkhangaonkar/budget_analyzer@0b13083 on branch `wp7`. As of th
   On 2026-11-05 a review of the renders led to a muted Uncategorized colour (the default grey dominated the
   donut) and to hiding the per-category delta when there is no previous month (it read "new" on every row).
 
+- Review nits (2026-11-05), fixed in the commit after tkhangaonkar/budget_analyzer@577fc8e:
+  `categoryTrend(..., fromFirstData: true)` drops the months before a category's first spending. Before
+  this, a category with one month of data drew flat-then-jump (`[0,0,0,0,0,100]`). With fewer than two
+  points the Dashboard reserves the sparkline's space and draws no line. The welcome screen scrolls when
+  space is short (min-height layout: `LayoutBuilder` + `ConstrainedBox` + `IntrinsicHeight`). At normal
+  size the render is pixel-identical; before the fix it overflowed at 360x640 with text scale 2.0 and at
+  320x568 with 1.5. `GradientButton` labels now ellipsize. Tests: `test/analytics_helpers_test.dart`,
+  `test/dashboard_test.dart`.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

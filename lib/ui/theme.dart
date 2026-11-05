@@ -545,7 +545,14 @@ class GradientButton extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (icon != null) ...[Icon(icon, color: Colors.white, size: 20), const SizedBox(width: 8)],
-                    Text(label, style: t.label.copyWith(color: Colors.white, fontSize: 16)),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.label.copyWith(color: Colors.white, fontSize: 16),
+                      ),
+                    ),
                   ],
                 ),
               ),
