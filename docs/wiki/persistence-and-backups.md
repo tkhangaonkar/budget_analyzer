@@ -1,0 +1,42 @@
+# Persistence and backups
+
+Source: [docs/PLAN.md](../PLAN.md) A1 items 1, 2, 4, 22, 23 and work package 2 (tkhangaonkar/budget_analyzer@8a3396a);
+implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (2026-11-05).
+
+## Data file and backup format
+
+- As of tkhangaonkar/budget_analyzer@1f6196b, all data lives in one JSON file, `budget_data.json`, in the app
+  documents directory. A backup ("Back up data" in More) is the same JSON, indented. Top-level keys: `v` (int,
+  version 1), `txns` (list), `cats`, `tags`, `rules`, `budgets`, `lock`. See `AppState.toJson` in
+  `lib/data/app_state.dart` at that commit.
+- On 2026-11-05 (tkhangaonkar/budget_analyzer@1f6196b) the rule became: a file or backup is only accepted if it is
+  a JSON object with an int `v` and a list `txns`. Everything else is rejected with a `FormatException`.
+
+## Decisions (2026-11-05, WP2)
+
+- **Restore is all-or-nothing.** As of tkhangaonkar/budget_analyzer@1f6196b, `restoreBackup` parses the whole file
+  into a snapshot first and swaps it in only on success. Before this, `{}` or another app's export wiped all
+  data and reported "Backup restored", and a malformed backup left half-replaced state (PLAN A1-1). The More
+  screen (unchanged, `lib/ui/more_screen.dart`) already shows "Not a valid backup: ..." for the exception.
+- **A bad data file is kept, not overwritten.** As of tkhangaonkar/budget_analyzer@1f6196b, if `load()` cannot
+  read the file it renames it to `budget_data.corrupt-<timestamp>.json`, starts empty and sets
+  `AppState.loadError`. If the rename fails, saving is switched off for the session. `load()` never throws,
+  including when there is no documents directory (PLAN A1-2, A1-23).
+- **Unknown enum names load.** As of tkhangaonkar/budget_analyzer@1f6196b, an unknown transaction `kind` (from a
+  newer build) loads as `expense`, and an unknown payee-rule kind as "no kind" (`lib/models/models.dart`).
+- **Saves are serialised and keep one backup.** As of tkhangaonkar/budget_analyzer@1f6196b, `save()` encodes the
+  JSON when called, queues the write behind the previous one, writes `budget_data.json.tmp`, copies the old file
+  to `budget_data.json.bak`, then renames. The queue resets to idle after each write; a queue that starts from a
+  pre-made `Future` hung widget tests (a future created in the fake-async zone never completes in `runAsync`).
+- **Budgets must be finite.** As of tkhangaonkar/budget_analyzer@1f6196b, `setBudget` drops NaN and Infinity,
+  which made `jsonEncode` throw inside `save()` (PLAN A1-22).
+- Tests: `test/persistence_test.dart` at tkhangaonkar/budget_analyzer@1f6196b.
+
+## Not done in WP2 (as of 2026-11-05)
+
+- No banner shows `loadError` yet, and `main.dart` still does not await `state.load()`: both are UI files owned by
+  other lanes at the time (PLAN WP6/WP10). `load()` no longer throws, so the spinner cannot hang on a load error.
+- The `.bak` file is not used automatically on a failed load; recovery is via "Restore from backup".
+
+Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
+[categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).
