@@ -125,6 +125,65 @@ void main() {
       expect(aside.single.readAsStringSync(), content);
     });
 
+    test('corrupt main file with a valid .bak: data is recovered from the .bak', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      final good = jsonEncode({
+        'v': 1,
+        'txns': [_txnJson('a'), _txnJson('b', amount: 80)],
+      });
+      File('${f.path}.bak').writeAsStringSync(good);
+      f.writeAsStringSync(good.substring(0, 40)); // truncated by a crash
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.txns.map((t) => t.id), ['a', 'b']);
+      expect(s.recoveredFromBackup, isTrue);
+      expect(s.loadError, isNotNull);
+      await s.setBudget('food', 100);
+      await s.setBudget('food', 200);
+      final bak = jsonDecode(File('${f.path}.bak').readAsStringSync()) as Map<String, dynamic>;
+      expect(bak['txns'] as List, hasLength(2));
+      expect(dir.listSync().where((e) => e.path.contains('budget_data.corrupt-')), hasLength(1));
+      final s2 = AppState();
+      await s2.load(file: f);
+      expect(s2.txns, hasLength(2));
+      expect(s2.loadError, isNull);
+    });
+
+    test('corrupt main file and corrupt .bak: both kept aside, nothing overwritten', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      const badMain = '{"v":1,"txns":[{"id"', badBak = '{"v":1,"txns":[1,2';
+      f.writeAsStringSync(badMain);
+      File('${f.path}.bak').writeAsStringSync(badBak);
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.txns, isEmpty);
+      expect(s.recoveredFromBackup, isFalse);
+      expect(s.loadError, isNotNull);
+      for (var i = 0; i < 4; i++) {
+        await s.setBudget('food', 100.0 + i);
+      }
+      final files = {for (final e in dir.listSync().whereType<File>()) e.uri.pathSegments.last: e.readAsStringSync()};
+      expect(files.entries.where((e) => e.key.startsWith('budget_data.corrupt-')).single.value, badMain);
+      expect(files.entries.where((e) => e.key.startsWith('budget_data.bak-corrupt-')).single.value, badBak);
+    });
+
+    test('a missing main file with a valid .bak is recovered', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      File('${f.path}.bak').writeAsStringSync(
+        jsonEncode({
+          'v': 1,
+          'txns': [_txnJson('a')],
+        }),
+      );
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.txns, hasLength(1));
+      expect(s.recoveredFromBackup, isTrue);
+    });
+
     test('an unknown kind from a newer build loads as expense', () async {
       final dir = Directory.systemTemp.createTempSync('persist');
       final f = File('${dir.path}/budget_data.json');

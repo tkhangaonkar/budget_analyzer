@@ -106,6 +106,7 @@ class AppState extends ChangeNotifier {
   final Map<String, double> budgets = {}; // category id or '__total' -> monthly limit
   bool appLock = false;
   bool loaded = false;
+  bool recoveredFromBackup = false; // the main file was unreadable and the .bak was loaded instead
   String? loadError; // set when saved data could not be read; the UI can show it as a banner
   String? selectedAccount; // null = all accounts
   List<String> lastImportDebug = const []; // what the reader saw in the last PDF (not saved)
@@ -132,22 +133,48 @@ class AppState extends ChangeNotifier {
   MonthSummary summary(Month m) => MonthSummary.build(m, visibleTxns);
 
   // ---------- persistence ----------
-  /// Loads the data file. Never throws: a file that cannot be read is moved aside to
-  /// `budget_data.corrupt-<ts>.json` (so the next save cannot overwrite it) and [loadError] says why.
+  /// Loads the data file. Never throws. A file that cannot be read is moved aside to
+  /// `budget_data.corrupt-<ts>.json` and the last good copy (`budget_data.json.bak`) is loaded instead
+  /// ([recoveredFromBackup]). If the `.bak` is unreadable too it is moved aside to
+  /// `budget_data.bak-corrupt-<ts>.json`, so no later save can overwrite either. [loadError] says what happened.
   Future<void> load({File? file}) async {
     try {
       final f = _file = file ?? File('${(await getApplicationDocumentsDirectory()).path}/budget_data.json');
+      final bak = File('${f.path}.bak');
+      String? mainProblem;
       if (await f.exists()) {
         try {
           _apply(_decode(jsonDecode(await f.readAsString())));
+          loaded = true;
+          notifyListeners();
+          return;
         } catch (e) {
           debugPrint('Failed to load data: $e');
-          final aside = await _moveAside(f);
-          loadError = aside == null
-              ? 'Your saved data could not be read ($e).'
-              : 'Your saved data could not be read, so it was kept in ${aside.uri.pathSegments.last} '
-                    'and the app started empty. Restore a backup from More.';
+          final aside = await _moveAside(f, 'corrupt');
+          if (aside == null) {
+            loadError = 'Your saved data could not be read ($e). Changes will not be saved.';
+            loaded = true;
+            notifyListeners();
+            return;
+          }
+          mainProblem = 'Your saved data could not be read, so it was kept in ${aside.uri.pathSegments.last}';
         }
+      }
+      if (await bak.exists()) {
+        try {
+          _apply(_decode(jsonDecode(await bak.readAsString())));
+          recoveredFromBackup = true;
+          loadError = '${mainProblem ?? 'Your saved data was missing'}. Restored from the last good copy.';
+        } catch (e) {
+          debugPrint('Failed to load .bak: $e');
+          final aside = await _moveAside(bak, 'bak-corrupt');
+          loadError =
+              '${mainProblem ?? 'Your saved data was missing'}, and the last good copy could not be read either'
+              '${aside == null ? '' : ' (kept in ${aside.uri.pathSegments.last})'}. '
+              'The app started empty; restore a backup from More.';
+        }
+      } else if (mainProblem != null) {
+        loadError = '$mainProblem and the app started empty. Restore a backup from More.';
       }
     } catch (e) {
       debugPrint('No data file: $e');
@@ -157,15 +184,17 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<File?> _moveAside(File f) async {
+  /// Renames [f] to `budget_data.<tag>-<ts>.json`. If that fails, saving is switched off for this run
+  /// so the file is never overwritten.
+  Future<File?> _moveAside(File f, String tag) async {
     final ts = DateTime.now().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
     final dir = f.parent.path;
-    final name = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.json$'), '');
+    final name = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.json(\.bak)?$'), '');
     try {
-      return await f.rename('$dir/$name.corrupt-$ts.json');
+      return await f.rename('$dir/$name.$tag-$ts.json');
     } catch (e) {
       debugPrint('Could not move the bad data file aside: $e');
-      _file = null; // never save over a file we could not keep
+      _file = null;
       return null;
     }
   }
