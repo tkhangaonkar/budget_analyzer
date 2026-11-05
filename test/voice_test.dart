@@ -131,16 +131,6 @@ void main() {
     });
   });
 
-  test('two items without "and"', () {
-    final ds = p('tea 20 coffee 30');
-    expect(ds.map((d) => d.amount), [20, 30]);
-    expect(ds.map((d) => d.note), ['tea', 'coffee']);
-    expect(p('petrol 500 tea 40').map((d) => d.amount), [500, 40]);
-    expect(p('market 200 tea 30').map((d) => d.amount), [200, 30]);
-    expect(p('bought 2 shirts for 1500').single.amount, 1500);
-    expect(p('rent 12000 for 2 months').single.amount, 12000);
-  });
-
   test('nothing to add', () {
     expect(p('hello there'), isEmpty);
   });

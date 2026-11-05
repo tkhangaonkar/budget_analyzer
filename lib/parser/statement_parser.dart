@@ -1092,9 +1092,11 @@ _Result _lineStrategy(List<_Line> lines) {
     }
     if (amts.isEmpty) continue;
     final text = txt.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    // A line holding nothing but "pending" is a wrapped note unless it sits right of the amount
-    // (a status column); a row that also says "SUCCESS" is never failed.
-    final isFailed = !isSuccess && statusWords.any((s) => !s.$2 || (amountLeft != null && s.$1.left > amountLeft));
+    // A status word right of the amount is a status column and always wins ("course completed ₹20 FAILED").
+    // Elsewhere it counts only when the row has no success word, and a line holding nothing but "pending"
+    // is a wrapped note, never a status.
+    final inStatusColumn = statusWords.any((s) => amountLeft != null && s.$1.left > amountLeft);
+    final isFailed = inStatusColumn || (!isSuccess && statusWords.any((s) => !s.$2));
     if (isFailed) {
       failed++;
       continue;

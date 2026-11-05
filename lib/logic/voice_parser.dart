@@ -131,7 +131,12 @@ const _notCountWords = {
     final currency = cb != null || ca != null;
     // part of a word ("30th", "4g", "qr60"): not an amount
     if (!currency && (RegExp(r'[a-z]$').hasMatch(before) || RegExp(r'^[a-z]').hasMatch(after))) continue;
-    final count = !currency && next != null && !_notCountWords.contains(next);
+    // "500 feb 30": a month after a number is not a noun, and "feb 30" is a leftover date, not money
+    final afterMonth = RegExp(r'\b([a-z]+)\s+$').firstMatch(before)?.group(1);
+    final count =
+        !currency &&
+        ((next != null && !_notCountWords.contains(next) && !_monthWordRe.hasMatch(next)) ||
+            (afterMonth != null && _monthWordRe.hasMatch(afterMonth)));
     final score = currency ? 2 : (_moneyWordBeforeRe.hasMatch(before) ? 1 : 0);
     final start = cb == null ? n.start : n.start - cb.group(0)!.length;
     final end = ca == null ? n.end : n.end + ca.group(0)!.length;
@@ -147,11 +152,11 @@ const _notCountWords = {
   return (value: best.value, start: best.start, end: best.end, count: false);
 }
 
-// "got"/"get" mean money in only next to a money-in word: "got 200 from Tejas", "got paid 5000",
+// "got"/"get" mean money in only next to a money-in word in the same clause (not across "and"/"then"): "got 200 from Tejas", "got paid 5000",
 // "got 500 interest".
 // "got vegetables 200" is spending.
 final _creditRe = RegExp(
-  r'\b(received|receive|(?:got|get)(?=(?:\s+\S+){0,3}?\s+(?:from|salary|back|refund\w*|paid|bonus|interest|reimburs\w*|cashback|dividend|credited|returned|stipend|pension)\b)|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
+  r'\b(received|receive|(?:got|get)(?=(?:\s+(?!(?:and|then|also|plus)\b)\S+){0,3}?\s+(?:from|salary|back|refund\w*|paid|bonus|interest|reimburs\w*|cashback|dividend|credited|returned|stipend|pension)\b)|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
 );
 const _months = {
   'jan': 1,
@@ -302,30 +307,9 @@ const _filler = {
   'then',
 };
 
-final _pairRe = RegExp(r'([a-z][a-z ]*?)\s+((?:₹|rs\.? ?)?\d+(?:\.\d{1,2})?(?: ?(?:rs|rupees?|bucks))?)(?=\s|$)');
-
 final _monthWordRe = RegExp(
   r'^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t|tember)?|oct(ober)?|nov(ember)?|dec(ember)?)$',
 );
-
-/// "tea 20 coffee 30" (no "and"): a run of `<words> <amount>` pairs, each naming something, is one payment
-/// per pair. "bought 2 shirts for 1500" is not split: "bought" alone names nothing.
-List<String> _splitPairs(String piece) {
-  final t = piece.trim();
-  final pairs = <String>[];
-  var pos = 0;
-  for (final m in _pairRe.allMatches(t)) {
-    if (m.start != pos && t.substring(pos, m.start).trim().isNotEmpty) return [piece];
-    final words = m.group(1)!.split(' ').where((w) => w.isNotEmpty);
-    // "feb 30" left over from an impossible date names nothing either
-    bool naming(String w) => !_filler.contains(w) && !_monthWordRe.hasMatch(w);
-    if (!words.any(naming)) return [piece];
-    pairs.add(m.group(0)!.trim());
-    pos = m.end;
-  }
-  if (pairs.length < 2 || t.substring(pos).trim().isNotEmpty) return [piece];
-  return pairs;
-}
 
 /// Parses one or more transactions from a sentence.
 List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categorizer}) {
@@ -333,7 +317,9 @@ List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categori
   var s = ' ${input.toLowerCase()} '
       .replaceAll(RegExp(r'[!?;]'), ' ')
       .replaceAll(RegExp(r'(?<=\d),(?=\d)'), ',')
-      .replaceAll(RegExp(r'(?<!\d)[.,](?!\d)'), ' ')
+      // a comma that is not inside a number ends a clause: "got a haircut, paid 200"
+      .replaceAll(RegExp(r'(?<!\d),|,(?!\d)'), ' and ')
+      .replaceAll(RegExp(r'(?<!\d)\.(?!\d)'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   s = _wordsToNumbers(s);
@@ -342,7 +328,7 @@ List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categori
 
   // Split "40 for tea and 100 for snacks" into parts that each carry an amount.
   final parts = <String>[];
-  final pieces = [for (final p in rest.split(RegExp(r'\b(?:and|also|plus|then)\b|,(?!\d)'))) ..._splitPairs(p)];
+  final pieces = rest.split(RegExp(r'\b(?:and|also|plus|then)\b'));
   var buf = '';
   for (final p in pieces) {
     // a piece with only a count ("bought 2 shirts") belongs with the next one
