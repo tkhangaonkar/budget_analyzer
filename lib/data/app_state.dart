@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path_provider/path_provider.dart';
 
 import '../logic/analytics.dart';
@@ -88,6 +89,7 @@ class _Snapshot {
   final Map<String, double> budgets;
   final bool lock;
   final bool onboarded;
+  final ThemeMode theme;
   _Snapshot({
     required this.txns,
     required this.cats,
@@ -96,6 +98,7 @@ class _Snapshot {
     required this.budgets,
     required this.lock,
     required this.onboarded,
+    required this.theme,
   });
 }
 
@@ -111,6 +114,10 @@ class AppState extends ChangeNotifier {
   /// The first-run welcome screen was finished or skipped. Saved as `onboarded`; a data file without
   /// the key comes from a build before the welcome screen, so its owner is not new.
   bool onboarded = false;
+
+  /// Dark, light or follow the system (More → Appearance). Saved as `theme` ("dark", "light", "system");
+  /// a file without the key, or with an unknown value, is dark, the app's default (docs/PLAN.md B1).
+  ThemeMode themeMode = ThemeMode.dark;
   bool loaded = false;
   bool recoveredFromBackup = false; // the main file was unreadable and the .bak was loaded instead
   String? loadError; // set when saved data could not be read; the UI can show it as a banner
@@ -214,6 +221,7 @@ class AppState extends ChangeNotifier {
     'budgets': budgets,
     'lock': appLock,
     'onboarded': onboarded,
+    'theme': themeMode.name,
   };
 
   /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
@@ -237,6 +245,7 @@ class AppState extends ChangeNotifier {
         budgets: {for (final e in (j['budgets'] as Map? ?? {}).entries) e.key as String: (e.value as num).toDouble()},
         lock: j['lock'] as bool? ?? false,
         onboarded: j['onboarded'] as bool? ?? true,
+        theme: themeModeFromJson(j['theme']),
       );
     } on FormatException {
       rethrow;
@@ -263,7 +272,15 @@ class AppState extends ChangeNotifier {
       ..addAll(d.budgets);
     appLock = d.lock;
     onboarded = d.onboarded;
+    themeMode = d.theme;
   }
+
+  /// The saved `theme` value as a [ThemeMode]: "light" and "system" as named, anything else dark.
+  static ThemeMode themeModeFromJson(Object? v) => switch (v) {
+    'light' => ThemeMode.light,
+    'system' => ThemeMode.system,
+    _ => ThemeMode.dark,
+  };
 
   Future<void>? _saving; // the last queued write; null when idle
 
@@ -649,6 +666,11 @@ class AppState extends ChangeNotifier {
     loadError = null;
     recoveredFromBackup = false;
     notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode = m;
+    await save();
   }
 
   Future<void> setAppLock(bool v) async {

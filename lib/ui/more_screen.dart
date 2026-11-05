@@ -26,138 +26,266 @@ class MoreScreen extends StatelessWidget {
     await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], subject: name));
   }
 
+  Future<void> _restore(BuildContext context, AppState s) async {
+    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
+    if (files.isEmpty) return;
+    try {
+      await s.restoreBackup(utf8.decode(await files.first.xFile.readAsBytes()));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup restored')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not a valid backup: $e')));
+      }
+    }
+  }
+
+  Future<void> _deleteAll(BuildContext context, AppState s) async {
+    final ok = await confirmDestructive(
+      context,
+      title: 'Delete all data?',
+      message: 'Transactions and remembered payees are removed. Budgets and tags are kept.',
+      action: 'Delete',
+    );
+    if (ok) await s.clearAll();
+  }
+
+  void _push(BuildContext context, Widget page) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final t = AppTokens.of(context);
     final today = DateTime.now().toIso8601String().substring(0, 10);
+    // The floating nav bar sits over the bottom of the list (the shell uses extendBody).
+    final bottom = MediaQuery.paddingOf(context).bottom + AppTokens.s6;
+    const gap = SizedBox(height: AppTokens.s6);
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.upload_file),
-            title: const Text('Import statement PDF'),
-            subtitle: const Text('Bank or UPI app statements – any table format'),
-            onTap: () => importStatement(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.mic),
-            title: const Text('Add by voice'),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const VoiceScreen())),
-          ),
-          ListTile(
-            leading: const Icon(Icons.edit_note),
-            title: const Text('Add transaction manually'),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TxnEditScreen())),
-          ),
-          if (s.lastImportDebug.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.bug_report_outlined),
-              title: const Text('What was read from the last PDF'),
-              subtitle: Text(s.lastImportDebug.first),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => ImportDebugScreen(lines: s.lastImportDebug)),
-              ),
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s4, bottom),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppTokens.s1, AppTokens.s2, AppTokens.s1, AppTokens.s6),
+              child: Semantics(header: true, child: Text('More', style: t.title.copyWith(fontSize: 26))),
             ),
-          ListTile(
-            leading: const Icon(Icons.account_balance),
-            title: const Text('Accounts'),
-            subtitle: Text(s.accounts.isEmpty ? 'None yet' : s.accounts.join(', ')),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const _AccountsPage())),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.sell_outlined),
-            title: const Text('Note tags'),
-            subtitle: Text(
-              s.unknownNotes.isEmpty
-                  ? 'Which UPI note goes to which category'
-                  : '${s.unknownNotes.length} unknown note(s) to map',
+            GlassSection(
+              title: 'Add payments',
+              children: [
+                GlassListTile(
+                  icon: Icons.picture_as_pdf_outlined,
+                  title: 'Import statement PDF',
+                  subtitle: 'Bank or UPI app statements – any table format',
+                  onTap: () => importStatement(context),
+                ),
+                GlassListTile(
+                  icon: Icons.mic_none,
+                  color: t.accent,
+                  title: 'Add by voice',
+                  subtitle: 'Speak or type, then check and save',
+                  onTap: () => _push(context, const VoiceScreen()),
+                ),
+                GlassListTile(
+                  icon: Icons.edit_note,
+                  color: t.success,
+                  title: 'Add transaction manually',
+                  onTap: () => _push(context, const TxnEditScreen()),
+                ),
+                if (s.lastImportDebug.isNotEmpty)
+                  GlassListTile(
+                    icon: Icons.bug_report_outlined,
+                    color: t.warn,
+                    title: 'What was read from the last PDF',
+                    subtitle: s.lastImportDebug.first,
+                    subtitleMaxLines: 1,
+                    onTap: () => _push(context, ImportDebugScreen(lines: s.lastImportDebug)),
+                  ),
+              ],
             ),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TagsPage())),
-          ),
-          ListTile(
-            leading: const Icon(Icons.rule),
-            title: const Text('Remembered payees'),
-            subtitle: Text('${s.payeeRules.length} payee rule(s)'),
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const _RulesPage())),
-          ),
-          ListTile(
-            leading: const Icon(Icons.category_outlined),
-            title: const Text('Add a category'),
-            onTap: () => _addCategory(context, s),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.table_view),
-            title: const Text('Export to CSV (Excel)'),
-            enabled: s.txns.isNotEmpty,
-            onTap: () => _shareFile(context, 'expenses_$today.csv', s.toCsv()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.backup_outlined),
-            title: const Text('Back up data'),
-            subtitle: const Text('Save a backup file to Drive / WhatsApp / Files'),
-            onTap: () => _shareFile(context, 'budget_backup_$today.json', s.exportBackup()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.restore),
-            title: const Text('Restore from backup'),
-            onTap: () async {
-              final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
-              if (files.isEmpty) return;
-              try {
-                await s.restoreBackup(utf8.decode(await files.first.xFile.readAsBytes()));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup restored')));
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not a valid backup: $e')));
-                }
-              }
-            },
-          ),
-          const Divider(),
-          SwitchListTile(
-            secondary: const Icon(Icons.fingerprint),
-            title: const Text('App lock'),
-            subtitle: const Text('Ask for fingerprint / screen lock when opening'),
-            value: s.appLock,
-            onChanged: (v) => s.setAppLock(v),
-          ),
-          ListTile(
-            leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
-            title: const Text('Delete all transactions'),
-            onTap: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (c) => AlertDialog(
-                  title: const Text('Delete all data?'),
-                  content: const Text('Transactions and remembered payees are removed. Budgets and tags are kept.'),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                    FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+            gap,
+            GlassSection(
+              title: 'Organise',
+              children: [
+                GlassListTile(
+                  icon: Icons.account_balance_outlined,
+                  title: 'Accounts',
+                  subtitle: s.accounts.isEmpty ? 'None yet' : s.accounts.join(', '),
+                  subtitleMaxLines: 1,
+                  onTap: () => _push(context, const _AccountsPage()),
+                ),
+                GlassListTile(
+                  icon: Icons.sell_outlined,
+                  color: t.accent,
+                  title: 'Note tags',
+                  subtitle: s.unknownNotes.isEmpty
+                      ? 'Which UPI note goes to which category'
+                      : '${s.unknownNotes.length} unknown note(s) to map',
+                  onTap: () => _push(context, const TagsPage()),
+                ),
+                GlassListTile(
+                  icon: Icons.rule,
+                  title: 'Remembered payees',
+                  subtitle: '${s.payeeRules.length} payee rule(s)',
+                  onTap: () => _push(context, const _RulesPage()),
+                ),
+                GlassListTile(
+                  icon: Icons.category_outlined,
+                  color: t.success,
+                  title: 'Add a category',
+                  onTap: () => _addCategory(context, s),
+                ),
+              ],
+            ),
+            gap,
+            GlassSection(
+              title: 'Appearance',
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    GlassListTile(
+                      icon: Icons.contrast,
+                      title: 'Theme',
+                      subtitle: switch (s.themeMode) {
+                        ThemeMode.light => 'Light',
+                        ThemeMode.system => 'Same as the phone',
+                        ThemeMode.dark => 'Dark',
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(AppTokens.s4, 0, AppTokens.s4, AppTokens.s4),
+                      child: SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: ThemeMode.dark,
+                            icon: Icon(Icons.dark_mode_outlined),
+                            label: Text('Dark'),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.light,
+                            icon: Icon(Icons.light_mode_outlined),
+                            label: Text('Light'),
+                          ),
+                          ButtonSegment(
+                            value: ThemeMode.system,
+                            icon: Icon(Icons.brightness_auto_outlined),
+                            label: Text('System'),
+                          ),
+                        ],
+                        selected: {s.themeMode},
+                        onSelectionChanged: (v) => s.setThemeMode(v.first),
+                      ),
+                    ),
                   ],
                 ),
-              );
-              if (ok == true) await s.clearAll();
-            },
-          ),
-          const Divider(),
-          const ListTile(
-            leading: Icon(Icons.privacy_tip_outlined),
-            title: Text('Private by design'),
-            subtitle: Text(
-              'Everything stays on this phone – no account, no servers, and the app itself has no '
-              'internet permission. Voice input uses your phone\'s speech recognition service.',
+              ],
             ),
-          ),
-        ],
+            gap,
+            GlassSection(
+              title: 'Your data',
+              children: [
+                GlassListTile(
+                  icon: Icons.table_view_outlined,
+                  title: 'Export to CSV (Excel)',
+                  enabled: s.txns.isNotEmpty,
+                  onTap: () => _shareFile(context, 'expenses_$today.csv', s.toCsv()),
+                ),
+                GlassListTile(
+                  icon: Icons.backup_outlined,
+                  color: t.accent,
+                  title: 'Back up data',
+                  subtitle: 'Save a backup file to Drive / WhatsApp / Files',
+                  onTap: () => _shareFile(context, 'budget_backup_$today.json', s.exportBackup()),
+                ),
+                GlassListTile(
+                  icon: Icons.restore,
+                  color: t.success,
+                  title: 'Restore from backup',
+                  onTap: () => _restore(context, s),
+                ),
+              ],
+            ),
+            gap,
+            GlassSection(
+              title: 'Security',
+              children: [
+                GlassListTile(
+                  icon: Icons.fingerprint,
+                  title: 'App lock',
+                  subtitle: 'Ask for fingerprint / screen lock when opening',
+                  onTap: () => s.setAppLock(!s.appLock),
+                  trailing: Switch(value: s.appLock, onChanged: (v) => s.setAppLock(v)),
+                ),
+                GlassListTile(
+                  icon: Icons.delete_forever_outlined,
+                  danger: true,
+                  title: 'Delete all transactions',
+                  onTap: () => _deleteAll(context, s),
+                ),
+              ],
+            ),
+            gap,
+            GlassCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconBadge(icon: Icons.privacy_tip_outlined, color: t.success, size: 36),
+                  const SizedBox(width: AppTokens.s4),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Private by design', style: t.title),
+                        const SizedBox(height: AppTokens.s1),
+                        Text(
+                          'Everything stays on this phone – no account, no servers, and the app itself has no '
+                          'internet permission. Voice input uses your phone\'s speech recognition service.',
+                          style: t.body,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Asks before a destructive action; true when the user confirms. The action button is red.
+Future<bool> confirmDestructive(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) {
+      final t = AppTokens.of(c);
+      return AlertDialog(
+        icon: IconBadge(icon: Icons.delete_outline, color: t.danger, size: 52),
+        title: Text(title),
+        content: Text(message, style: t.body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: t.danger),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(action),
+          ),
+        ],
+      );
+    },
+  );
+  return ok ?? false;
 }
 
 Future<void> _addCategory(BuildContext context, AppState s) async {
@@ -167,54 +295,69 @@ Future<void> _addCategory(BuildContext context, AppState s) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
-      builder: (c, setS) => AlertDialog(
-        title: const Text('New category'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final col in AppTokens.categoryPalette)
-                    GestureDetector(
-                      onTap: () => setS(() => color = col),
-                      child: CircleAvatar(
-                        radius: 14,
-                        backgroundColor: Color(col),
-                        child: color == col ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
+      builder: (c, setS) {
+        final t = AppTokens.of(c);
+        return AlertDialog(
+          title: const Text('New category'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ctl,
+                  autofocus: true,
+                  decoration: const InputDecoration(hintText: 'Name'),
+                ),
+                const SizedBox(height: AppTokens.s4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final col in AppTokens.categoryPalette)
+                      Semantics(
+                        button: true,
+                        selected: color == col,
+                        label: 'Colour',
+                        child: GestureDetector(
+                          onTap: () => setS(() => color = col),
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: t.categoryColor(col),
+                              border: Border.all(
+                                color: color == col ? t.textHi : t.border,
+                                width: color == col ? 2.5 : 1,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  for (final e in categoryIcons.entries)
-                    IconButton(
-                      isSelected: icon == e.key,
-                      icon: Icon(e.value, color: icon == e.key ? Color(color) : null),
-                      onPressed: () => setS(() => icon = e.key),
-                    ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: AppTokens.s4),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final e in categoryIcons.entries)
+                      IconButton(
+                        isSelected: icon == e.key,
+                        icon: Icon(e.value, color: icon == e.key ? t.categoryColor(color) : t.textMid),
+                        onPressed: () => setS(() => icon = e.key),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
-        ],
-      ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
+          ],
+        );
+      },
     ),
   );
   if (ok == true && ctl.text.trim().isNotEmpty) await s.addCategory(ctl.text.trim(), color, icon);
@@ -253,39 +396,53 @@ class TagsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final theme = Theme.of(context);
+    final t = AppTokens.of(context);
     final unknown = s.unknownNotes;
     final byCat = <String, List<String>>{};
     s.tags.forEach((tag, cat) => byCat.putIfAbsent(cat, () => []).add(tag));
+    const gap = SizedBox(height: AppTokens.s6);
     return Scaffold(
       appBar: AppBar(title: const Text('Note tags')),
-      floatingActionButton: FloatingActionButton(onPressed: () => _addTag(context, s), child: const Icon(Icons.add)),
+      floatingActionButton: GradientIconButton(
+        icon: Icons.add,
+        tooltip: 'Add tag',
+        onPressed: () => _addTag(context, s),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        padding: EdgeInsets.fromLTRB(
+          AppTokens.s4,
+          AppTokens.s2,
+          AppTokens.s4,
+          MediaQuery.paddingOf(context).bottom + 96,
+        ),
         children: [
-          Card(
-            elevation: 0,
-            color: theme.colorScheme.primaryContainer,
-            child: const Padding(
-              padding: EdgeInsets.all(14),
-              child: Text(
-                'SBI shows only the first 4 letters of your UPI note in the statement '
-                '(e.g. "grocery" → "groc", "juice" → "juic"). Use short tags whose first 4 letters are '
-                'different from each other, e.g. groc · food · fuel · rent · medi · shop · bill · auto.',
-              ),
+          GlassCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconBadge(icon: Icons.lightbulb_outline, color: t.warn, size: 36),
+                const SizedBox(width: AppTokens.s3),
+                Expanded(
+                  child: Text(
+                    'SBI shows only the first 4 letters of your UPI note in the statement '
+                    '(e.g. "grocery" → "groc", "juice" → "juic"). Use short tags whose first 4 letters are '
+                    'different from each other, e.g. groc · food · fuel · rent · medi · shop · bill · auto.',
+                    style: t.body,
+                  ),
+                ),
+              ],
             ),
           ),
           if (unknown.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text('Notes found but not mapped', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
+            gap,
+            const _Label('Notes found but not mapped'),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 8,
               children: [
                 for (final e in unknown.entries)
                   ActionChip(
-                    avatar: const Icon(Icons.add, size: 16),
+                    avatar: Icon(Icons.add, size: 16, color: t.primary),
                     label: Text('${e.key} (${e.value})'),
                     onPressed: () => _addTag(context, s, e.key),
                   ),
@@ -293,47 +450,55 @@ class TagsPage extends StatelessWidget {
             ),
           ],
           if (s.userTags.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text('Your tags', style: theme.textTheme.titleSmall),
-            for (final e in s.userTags.entries)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(s.cat(e.value).iconData, color: AppTokens.of(context).catColor(s.cat(e.value))),
-                title: Text(e.key),
-                subtitle: Text(s.cat(e.value).name),
-                trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => s.setTag(e.key, null)),
-              ),
-          ],
-          const SizedBox(height: 16),
-          Text('Built-in tags', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
-          for (final e in byCat.entries)
-            if (defaultTags.containsValue(e.key))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(s.cat(e.key).iconData, size: 18, color: AppTokens.of(context).catColor(s.cat(e.key))),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${s.cat(e.key).name}: ',
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            TextSpan(text: e.value.join(', ')),
-                          ],
-                        ),
-                      ),
+            gap,
+            GlassSection(
+              title: 'Your tags',
+              children: [
+                for (final e in s.userTags.entries)
+                  GlassListTile(
+                    icon: s.cat(e.value).iconData,
+                    color: t.catColor(s.cat(e.value)),
+                    title: e.key,
+                    subtitle: s.cat(e.value).name,
+                    trailing: IconButton(
+                      tooltip: 'Delete',
+                      icon: Icon(Icons.delete_outline, color: t.textMid),
+                      onPressed: () => s.setTag(e.key, null),
                     ),
-                  ],
-                ),
-              ),
+                  ),
+              ],
+            ),
+          ],
+          gap,
+          GlassSection(
+            title: 'Built-in tags',
+            children: [
+              for (final e in byCat.entries)
+                if (defaultTags.containsValue(e.key))
+                  GlassListTile(
+                    icon: s.cat(e.key).iconData,
+                    color: t.catColor(s.cat(e.key)),
+                    title: s.cat(e.key).name,
+                    subtitle: e.value.join(', '),
+                    subtitleMaxLines: 4,
+                  ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  final String text;
+  const _Label(this.text);
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppTokens.s1, 0, AppTokens.s1, AppTokens.s2),
+      child: Text(text.toUpperCase(), style: t.caption.copyWith(letterSpacing: 1.1)),
     );
   }
 }
@@ -343,37 +508,57 @@ class _RulesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final names = <String, String>{for (final t in s.txns) t.payeeKey: t.payee};
+    final t = AppTokens.of(context);
+    final names = <String, String>{for (final x in s.txns) x.payeeKey: x.payee};
     return Scaffold(
       appBar: AppBar(title: const Text('Remembered payees')),
       body: s.payeeRules.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'When you change a payment\'s category with "Remember" on, the payee shows up here.',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconBadge(icon: Icons.rule, color: t.primary, size: 64),
+                    const SizedBox(height: AppTokens.s4),
+                    Text(
+                      'When you change a payment\'s category with "Remember" on, the payee shows up here.',
+                      textAlign: TextAlign.center,
+                      style: t.body,
+                    ),
+                  ],
                 ),
               ),
             )
           : ListView(
+              padding: EdgeInsets.fromLTRB(
+                AppTokens.s4,
+                AppTokens.s2,
+                AppTokens.s4,
+                MediaQuery.paddingOf(context).bottom + AppTokens.s6,
+              ),
               children: [
-                for (final e in s.payeeRules.entries)
-                  ListTile(
-                    leading: Icon(
-                      s.cat(e.value.category).iconData,
-                      color: AppTokens.of(context).catColor(s.cat(e.value.category)),
-                    ),
-                    title: Text(names[e.key] ?? e.key.split(':').last),
-                    subtitle: Text(
-                      [
-                        s.cat(e.value.category).name,
-                        if (e.value.kind == TxnKind.transfer) 'own transfer',
-                        e.key.startsWith('upi:') ? e.key.substring(4) : '',
-                      ].where((x) => x.isNotEmpty).join(' · '),
-                    ),
-                    trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => s.removeRule(e.key)),
-                  ),
+                GlassSection(
+                  title: '${s.payeeRules.length} payee rule(s)',
+                  children: [
+                    for (final e in s.payeeRules.entries)
+                      GlassListTile(
+                        icon: s.cat(e.value.category).iconData,
+                        color: t.catColor(s.cat(e.value.category)),
+                        title: names[e.key] ?? e.key.split(':').last,
+                        subtitle: [
+                          s.cat(e.value.category).name,
+                          if (e.value.kind == TxnKind.transfer) 'own transfer',
+                          e.key.startsWith('upi:') ? e.key.substring(4) : '',
+                        ].where((x) => x.isNotEmpty).join(' · '),
+                        trailing: IconButton(
+                          tooltip: 'Delete',
+                          icon: Icon(Icons.delete_outline, color: t.textMid),
+                          onPressed: () => s.removeRule(e.key),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
     );
@@ -385,38 +570,49 @@ class _AccountsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final t = AppTokens.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Accounts')),
       body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          AppTokens.s4,
+          AppTokens.s2,
+          AppTokens.s4,
+          MediaQuery.paddingOf(context).bottom + AppTokens.s6,
+        ),
         children: [
-          for (final a in s.accounts)
-            ListTile(
-              leading: const Icon(Icons.account_balance),
-              title: Text(a),
-              subtitle: Text('${s.txns.where((t) => t.account == a).length} transactions'),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (c) => AlertDialog(
-                      title: Text('Remove $a?'),
-                      content: const Text('All transactions of this account will be deleted.'),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
-                      ],
+          if (s.accounts.isNotEmpty) ...[
+            GlassSection(
+              children: [
+                for (final a in s.accounts)
+                  GlassListTile(
+                    icon: Icons.account_balance_outlined,
+                    title: a,
+                    subtitle: '${s.txns.where((x) => x.account == a).length} transactions',
+                    trailing: IconButton(
+                      tooltip: 'Remove',
+                      icon: Icon(Icons.delete_outline, color: t.textMid),
+                      onPressed: () async {
+                        final ok = await confirmDestructive(
+                          context,
+                          title: 'Remove $a?',
+                          message: 'All transactions of this account will be deleted.',
+                          action: 'Remove',
+                        );
+                        if (ok) await s.deleteAccount(a);
+                      },
                     ),
-                  );
-                  if (ok == true) await s.deleteAccount(a);
-                },
-              ),
+                  ),
+              ],
             ),
-          const Padding(
-            padding: EdgeInsets.all(16),
+            const SizedBox(height: AppTokens.s4),
+          ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppTokens.s1),
             child: Text(
               'Import statements from more banks and the dashboard combines them. '
               'Use the bank icon on the dashboard to look at one account at a time.',
+              style: t.body,
             ),
           ),
         ],

@@ -1012,3 +1012,210 @@ class ErrorPanel extends StatelessWidget {
     );
   }
 }
+
+// =====================================================================================================
+// WP10: grouped glass lists and glass sheets (More, its sub-pages, the import flow and the add menu).
+// =====================================================================================================
+
+/// A titled group of rows in one glass card, like a settings section. Rows are split by thin dividers
+/// that start after the icon badge.
+class GlassSection extends StatelessWidget {
+  final String? title;
+  final List<Widget> children;
+  const GlassSection({super.key, this.title, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppTokens.s1, 0, AppTokens.s1, AppTokens.s2),
+            child: Semantics(
+              header: true,
+              child: Text(
+                title!.toUpperCase(),
+                style: t.caption.copyWith(fontWeight: FontWeight.w600, letterSpacing: 1.1),
+              ),
+            ),
+          ),
+        Material(
+          color: t.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.rMd),
+            side: BorderSide(color: t.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (i, c) in children.indexed) ...[if (i > 0) const Divider(indent: 68), c],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One row of a [GlassSection]: a round icon badge, a title, an optional grey subtitle and a trailing
+/// widget (a chevron when tappable and nothing else is given). [danger] tints it red.
+class GlassListTile extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool danger;
+  final bool enabled;
+  final int subtitleMaxLines;
+  final double badgeSize;
+  const GlassListTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.color,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+    this.danger = false,
+    this.enabled = true,
+    this.subtitleMaxLines = 2,
+    this.badgeSize = 36,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final tint = danger ? t.danger : (color ?? t.primary);
+    final tap = enabled ? onTap : null;
+    return MergeSemantics(
+      child: Semantics(
+        button: onTap != null,
+        enabled: enabled,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: InkWell(
+            onTap: tap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4, vertical: AppTokens.s3),
+              child: Row(
+                children: [
+                  IconBadge(icon: icon, color: tint, size: badgeSize),
+                  const SizedBox(width: AppTokens.s4),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: t.title.copyWith(color: danger ? t.danger : t.textHi)),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            maxLines: subtitleMaxLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.caption.copyWith(fontSize: 13, height: 1.3),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: AppTokens.s2),
+                    trailing!,
+                  ] else if (onTap != null) ...[
+                    const SizedBox(width: AppTokens.s2),
+                    Icon(Icons.chevron_right, size: 20, color: t.textLo),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows [builder] in a bottom sheet with a soft blue glow at the top, padded for the keyboard and
+/// scrollable. With [dismissible] false it has no drag handle and cannot be swiped or tapped away.
+Future<T?> showGlassSheet<T>({required BuildContext context, required WidgetBuilder builder, bool dismissible = true}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    // The handle is drawn below, inside the glow, so the glow covers the whole sheet.
+    showDragHandle: false,
+    isDismissible: dismissible,
+    enableDrag: dismissible,
+    builder: (c) {
+      final t = AppTokens.of(c);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(AppTokens.rLg)),
+          gradient: RadialGradient(
+            center: const Alignment(0, -1.3),
+            radius: 1.2,
+            colors: [
+              t.glowBright.withValues(alpha: t.glowStrength * 0.55),
+              t.sheet.withValues(alpha: 0),
+            ],
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(AppTokens.s6, AppTokens.s3, AppTokens.s6, AppTokens.s4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: dismissible ? t.textLo : Colors.transparent,
+                        borderRadius: BorderRadius.circular(AppTokens.rPill),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.s6),
+                  builder(c),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// The top of a glass sheet: a large icon badge, a title and an optional line of body text, centred.
+class SheetHeader extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  final String title;
+  final String? subtitle;
+  const SheetHeader({super.key, required this.icon, required this.title, this.color, this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Column(
+      children: [
+        IconBadge(icon: icon, color: color ?? t.primary, size: 64),
+        const SizedBox(height: AppTokens.s4),
+        Text(title, textAlign: TextAlign.center, style: t.title.copyWith(fontSize: 20)),
+        if (subtitle != null) ...[
+          const SizedBox(height: AppTokens.s2),
+          Text(subtitle!, textAlign: TextAlign.center, style: t.body),
+        ],
+      ],
+    );
+  }
+}

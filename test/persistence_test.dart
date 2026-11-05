@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/models/models.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _txnJson(String id, {String kind = 'expense', double amount = 120}) => {
@@ -274,6 +275,62 @@ void main() {
       await s2.load(file: f);
       expect(s2.cat(c.id).color, 0xFF945ECF);
       expect(s2.cat('food').color, SpendCategory.builtinColor);
+    });
+  });
+
+  group('theme (WP10 Appearance setting)', () {
+    test('a new install is dark; the choice round-trips through save and load', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.themeMode, ThemeMode.dark);
+      for (final m in [ThemeMode.light, ThemeMode.system, ThemeMode.dark]) {
+        await s.setThemeMode(m);
+        expect(jsonDecode(f.readAsStringSync()), containsPair('theme', m.name));
+        final s2 = AppState();
+        await s2.load(file: f);
+        expect(s2.themeMode, m);
+      }
+    });
+
+    test('a file from an older build (no key) or with an unknown value loads as dark', () async {
+      for (final extra in [
+        <String, Object?>{},
+        {'theme': 'sepia'},
+        {'theme': 3},
+        {'theme': null},
+      ]) {
+        final dir = Directory.systemTemp.createTempSync('persist');
+        final f = File('${dir.path}/budget_data.json');
+        f.writeAsStringSync(jsonEncode({'v': 1, 'txns': <Object>[], ...extra}));
+        final s = AppState();
+        await s.load(file: f);
+        expect(s.loadError, isNull, reason: '$extra');
+        expect(s.themeMode, ThemeMode.dark, reason: '$extra');
+      }
+    });
+
+    test('a backup carries the theme; restore applies it and still rejects foreign files', () async {
+      final (s, _) = await _stateWithData();
+      await s.setThemeMode(ThemeMode.light);
+      final backup = s.exportBackup();
+      expect(jsonDecode(backup), containsPair('theme', 'light'));
+
+      final (other, _) = await _stateWithData();
+      await other.restoreBackup(backup);
+      expect(other.themeMode, ThemeMode.light);
+      expect(other.txns, hasLength(2));
+
+      // An old backup (no theme) restores as dark.
+      await other.restoreBackup(jsonEncode({'v': 1, 'txns': <Object>[]}));
+      expect(other.themeMode, ThemeMode.dark);
+
+      // A foreign file that happens to have a "theme" key is still rejected, and nothing changes.
+      await s.setThemeMode(ThemeMode.system);
+      await expectLater(s.restoreBackup('{"theme":"light","items":[]}'), throwsFormatException);
+      expect(s.themeMode, ThemeMode.system);
+      expect(s.txns, hasLength(2));
     });
   });
 }

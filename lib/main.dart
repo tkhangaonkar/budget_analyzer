@@ -26,18 +26,20 @@ Future<void> main() async {
 }
 
 class BudgetApp extends StatelessWidget {
-  /// Dark by default (docs/PLAN.md B1). Tests pass other modes to render the light theme.
-  final ThemeMode themeMode;
-  const BudgetApp({super.key, this.themeMode = ThemeMode.dark});
+  /// Overrides the saved Appearance setting ([AppState.themeMode], dark by default, docs/PLAN.md B1).
+  /// Tests pass a mode to render a given theme; the app passes none.
+  final ThemeMode? themeMode;
+  const BudgetApp({super.key, this.themeMode});
 
   @override
   Widget build(BuildContext context) {
+    final saved = context.select<AppState, ThemeMode>((s) => s.themeMode);
     return MaterialApp(
       title: 'Budget Analyzer',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: themeMode,
+      themeMode: themeMode ?? saved,
       builder: (context, child) => GlowBackground(child: child ?? const SizedBox.shrink()),
       home: const LockGate(child: HomeShell()),
     );
@@ -201,8 +203,8 @@ class HomeShellState extends State<HomeShell> {
       const MoreScreen(),
     ];
     return Scaffold(
-      // The pill nav floats over the content. The Dashboard pads its own list; the other screens
-      // (restyled in WP8 to WP10) stop above the nav.
+      // The pill nav floats over the content. The Dashboard and More pad their own lists; the other
+      // screens (restyled in WP8 and WP9) stop above the nav.
       extendBody: true,
       body: Builder(
         builder: (context) {
@@ -211,7 +213,7 @@ class HomeShellState extends State<HomeShell> {
             index: index,
             children: [
               for (final (i, p) in pages.indexed)
-                i == 0
+                i == 0 || i == 4
                     ? p
                     : Padding(
                         padding: EdgeInsets.only(bottom: navGap),
