@@ -24,6 +24,13 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
   including when there is no documents directory (PLAN A1-2, A1-23).
 - **Unknown enum names load.** As of tkhangaonkar/budget_analyzer@1f6196b, an unknown transaction `kind` (from a
   newer build) loads as `expense`, and an unknown payee-rule kind as "no kind" (`lib/models/models.dart`).
+- **Falls back to the last good copy (review fix, 2026-11-05).** A review of tkhangaonkar/budget_analyzer@1f6196b
+  reproduced data loss: with a corrupt main file, `load()` moved it aside but never tried `.bak`, the app started
+  empty, and the second save copied that empty file over the good `.bak`. As of
+  tkhangaonkar/budget_analyzer@1771a79, `load()` loads a valid `budget_data.json.bak` instead (also when the main
+  file is missing) and sets `AppState.recoveredFromBackup` and `loadError` ("Restored from the last good copy").
+  An unreadable `.bak` is moved aside to `budget_data.bak-corrupt-<timestamp>.json`, so a later save can never
+  overwrite either original. If a move aside fails, saving is switched off for the session.
 - **Saves are serialised and keep one backup.** As of tkhangaonkar/budget_analyzer@1f6196b, `save()` encodes the
   JSON when called, queues the write behind the previous one, writes `budget_data.json.tmp`, copies the old file
   to `budget_data.json.bak`, then renames. The queue resets to idle after each write; a queue that starts from a
@@ -36,7 +43,7 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
 
 - No banner shows `loadError` yet, and `main.dart` still does not await `state.load()`: both are UI files owned by
   other lanes at the time (PLAN WP6/WP10). `load()` no longer throws, so the spinner cannot hang on a load error.
-- The `.bak` file is not used automatically on a failed load; recovery is via "Restore from backup".
+- As of tkhangaonkar/budget_analyzer@1f6196b the `.bak` was not used on a failed load; tkhangaonkar/budget_analyzer@1771a79 fixed that (above).
 
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

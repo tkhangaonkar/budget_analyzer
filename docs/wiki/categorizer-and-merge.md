@@ -13,6 +13,11 @@ implementation in tkhangaonkar/budget_analyzer@59ab6b7 on branch `wp-lane-a` (20
   or fewer (`vi`, `lic`, `tea`, `kfc`, `jio`, ...) must not touch other letters or digits; longer ones may still
   sit inside a VPA (e.g. `paytm-swiggyinstamart@paytm`). This stops "Ravi" going to Bills, "Public" to
   Investments and "Steam" to Food (PLAN A1-8).
+- **Brand exceptions (review fix, 2026-11-05).** Whole-word matching in tkhangaonkar/budget_analyzer@59ab6b7 left
+  `myjio@sbi`, `uberindia@axis`, "Chaipoint" and "PVRINOX" uncategorised. As of
+  tkhangaonkar/budget_analyzer@c9c3e9c, `jio`, `pvr` and `inox` match anywhere, `uber` and `ola` match at the
+  start of a word (not inside "tubers" or "Kolar"), and `chaipoint`/`chaayos` are keywords (`chai` stays a whole
+  word so "Chaitanya" is not Food).
 - **Bank charge words.** As of tkhangaonkar/budget_analyzer@59ab6b7 the charges pattern is
   `(?<!RE)CHARGE|CHRG|\bFEES?\b|GST|SMS ALERT|\bAMC\b|PENAL`, so "AIRTEL RECHARGE" and "CAFE COFFEE DAY" are not
   Bank Charges (PLAN A1-7).
