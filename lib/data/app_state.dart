@@ -40,7 +40,45 @@ String? _vpaLocal(String? v) {
   return local.length < 4 ? null : local;
 }
 
-Set<String> _nameTokens(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3).toSet();
+/// Words too common in shop names to show two payments went to the same payee.
+const _genericNameTokens = {
+  'the',
+  'and',
+  'store',
+  'stores',
+  'shop',
+  'pvt',
+  'ltd',
+  'private',
+  'limited',
+  'llp',
+  'general',
+  'enterprise',
+  'enterprises',
+  'traders',
+  'trading',
+  'services',
+  'service',
+  'india',
+  'mart',
+  'retail',
+  'centre',
+  'center',
+  'agency',
+  'agencies',
+  'upi',
+  'payment',
+  'payments',
+  'bank',
+  'shri',
+  'shree',
+  'sri',
+  'new',
+  'kirana',
+};
+
+Set<String> _nameTokens(String s) =>
+    s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3 && !_genericNameTokens.contains(w)).toSet();
 
 class _Snapshot {
   final List<Txn> txns;
