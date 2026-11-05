@@ -19,6 +19,8 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
   int? _touchedPie;
 
+  bool _validPie(MonthSummary cur) => _touchedPie != null && _touchedPie! >= 0 && _touchedPie! < cur.byCategory.length;
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -99,7 +101,9 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                                       setState(() => _touchedPie = null);
                                       return;
                                     }
-                                    setState(() => _touchedPie = r!.touchedSection!.touchedSectionIndex);
+                                    // -1 = the hole in the middle / gaps between slices
+                                    final i = r!.touchedSection!.touchedSectionIndex;
+                                    setState(() => _touchedPie = i < 0 ? null : i);
                                   },
                                 ),
                                 sections: [
@@ -117,17 +121,11 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  _touchedPie != null && _touchedPie! < cur.byCategory.length
-                                      ? s.cat(cur.byCategory.keys.elementAt(_touchedPie!)).name
-                                      : 'Total',
+                                  _validPie(cur) ? s.cat(cur.byCategory.keys.elementAt(_touchedPie!)).name : 'Total',
                                   style: theme.textTheme.bodySmall,
                                 ),
                                 Text(
-                                  money(
-                                    _touchedPie != null && _touchedPie! < cur.byCategory.length
-                                        ? cur.byCategory.values.elementAt(_touchedPie!)
-                                        : cur.spent,
-                                  ),
+                                  money(_validPie(cur) ? cur.byCategory.values.elementAt(_touchedPie!) : cur.spent),
                                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                                 ),
                               ],
@@ -204,7 +202,14 @@ class _Stat extends StatelessWidget {
             children: [
               Icon(icon, size: 14, color: color),
               const SizedBox(width: 4),
-              Text(label, style: Theme.of(context).textTheme.bodySmall),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 4),

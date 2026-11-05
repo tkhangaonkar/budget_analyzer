@@ -12,6 +12,30 @@ import 'ui/transactions_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Release builds show a plain grey box when a screen fails to draw.
+  // Show what went wrong instead, so it can be reported and fixed.
+  ErrorWidget.builder = (details) => Material(
+    child: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.error_outline, size: 40, color: Colors.redAccent),
+            const SizedBox(height: 12),
+            const Text(
+              'Something went wrong on this screen',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text('Closing and reopening the app should clear it. Please send a screenshot of this message:'),
+            const SizedBox(height: 12),
+            SelectableText(details.exceptionAsString(), style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    ),
+  );
   final state = AppState();
   state.load();
   runApp(ChangeNotifierProvider.value(value: state, child: const BudgetApp()));
