@@ -55,6 +55,69 @@ void main() {
     expect(p('coffee 40').single.date, DateTime(2026, 11, 4));
   });
 
+  group('A1-12: the amount, not a count', () {
+    test('bought 2 shirts for 1500', () {
+      final d = p('bought 2 shirts for 1500').single;
+      expect(d.amount, 1500);
+      expect(d.note, 'shirts');
+    });
+    test('count after the amount', () {
+      expect(p('1500 for 2 shirts').single.amount, 1500);
+      expect(p('paid 500 rupees for 3 movie tickets').single.amount, 500);
+      expect(p('3 coffees ₹120').single.amount, 120);
+    });
+    test('counts joined with "and" stay one payment', () {
+      expect(p('bought 2 shirts and 3 socks for 500').single.amount, 500);
+      expect(p('paid 40 for tea and 100 for snacks').map((d) => d.amount), [40, 100]);
+    });
+    test('one fifty is 150', () {
+      expect(p('one fifty for chai').single.amount, 150);
+      expect(p('twelve fifty at dmart').single.amount, 1250);
+      expect(p('one fifty five for juice').single.amount, 155);
+      expect(p('twenty five for tea').single.amount, 25);
+      expect(p('two hundred fifty for lunch').single.amount, 250);
+    });
+  });
+
+  group('A1-13: got / get', () {
+    test('got vegetables 200 is spending', () {
+      final d = p('got vegetables 200').single;
+      expect(d.isDebit, isTrue);
+      expect(d.amount, 200);
+      expect(d.note, 'vegetables');
+    });
+    test('get a haircut 150 is spending', () {
+      expect(p('get a haircut 150').single.isDebit, isTrue);
+    });
+    test('got money back is income', () {
+      expect(p('got 200 from Tejas').single.isDebit, isFalse);
+      expect(p('got 500 back from Ravi').single.isDebit, isFalse);
+      expect(p('got salary 30000').single.isDebit, isFalse);
+      expect(p('got refund 300').single.isDebit, isFalse);
+    });
+  });
+
+  group('A1-14: dates', () {
+    test('"on 3 movie tickets" is not a date', () {
+      final d = p('spent 300 on 3 movie tickets').single;
+      expect(d.date, DateTime(2026, 11, 4));
+      expect(d.amount, 300);
+    });
+    test('"on 30th" early in March is 30 January, not 2 March', () {
+      final march = DateTime(2026, 3, 3);
+      expect(parseSpoken('auto 60 on 30th', now: march).single.date, DateTime(2026, 1, 30));
+      expect(parseSpoken('auto 60 on 31st', now: DateTime(2026, 5, 2)).single.date, DateTime(2026, 3, 31));
+      expect(parseSpoken('auto 60 on 2nd', now: DateTime(2026, 1, 1)).single.date, DateTime(2025, 12, 2));
+    });
+    test('an impossible day with a month is not a date', () {
+      final d = parseSpoken('cake 500 on 30th feb', now: DateTime(2026, 3, 10)).single;
+      expect(d.date, DateTime(2026, 3, 10));
+      expect(d.amount, 500);
+      final e = parseSpoken('cake 500 feb 30', now: DateTime(2026, 3, 10)).single;
+      expect(e.date, DateTime(2026, 3, 10));
+    });
+  });
+
   test('nothing to add', () {
     expect(p('hello there'), isEmpty);
   });
