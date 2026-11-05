@@ -503,6 +503,7 @@ ParseResult parseStatementWords(List<PdfWord> rawWords) {
     warnings.add('${best.mismatches} row(s) did not match the running balance – please review them.');
   }
   if (best.failed > 0) warnings.add('${best.failed} failed/pending payment(s) were skipped.');
+  warnings.addAll(best.warnings);
   return ParseResult(
     best.rows,
     accountHint: meta.account,
@@ -593,6 +594,7 @@ class _Result {
   final int mismatches, failed;
   final bool hasBalance, upiColumns;
   final String columns;
+  final List<String> warnings;
   _Result(
     this.name,
     this.rows,
@@ -601,6 +603,7 @@ class _Result {
     this.hasBalance = false,
     this.upiColumns = false,
     this.columns = '',
+    this.warnings = const [],
   });
 }
 
@@ -764,11 +767,28 @@ int _countMismatches(List<ParsedRow> rows) {
   return mism;
 }
 
+/// Rows whose amount does not explain the change from the previous balance, in either direction.
+int _chainBreaks(List<ParsedRow> rows) {
+  var breaks = 0;
+  double? prev;
+  for (final r in rows) {
+    final b = r.balance;
+    if (prev != null && b != null && ((prev - b).abs() - (r.debit + r.credit)).abs() > 0.05) breaks++;
+    if (b != null) prev = b;
+  }
+  return breaks;
+}
+
 /// Statements listed newest-first: running balance only checks out in reverse.
+/// When every row has the same date, the balance chain decides the order.
 List<ParsedRow> _chronological(List<ParsedRow> rows) {
   if (rows.length < 2) return rows;
   final first = rows.first.date, last = rows.last.date;
   if (first.isAfter(last)) return rows.reversed.toList();
+  if (first == last) {
+    final reversed = rows.reversed.toList();
+    if (_chainBreaks(reversed) < _chainBreaks(rows)) return reversed;
+  }
   return rows;
 }
 
@@ -876,6 +896,8 @@ _Result? _tableStrategy(List<_Line> lines) {
   final upiColumns = roles.contains(Role.payeeVpa) || roles.contains(Role.payerVpa);
   final rows = <ParsedRow>[];
   var failed = 0;
+  var unknownDirection = 0;
+  const moneyRoles = {Role.date, Role.time, Role.debit, Role.credit, Role.amount, Role.balance};
   for (final a in anchors) {
     String? text(Role r) {
       final ls = <List<PdfWord>>[];
@@ -910,6 +932,15 @@ _Result? _tableStrategy(List<_Line> lines) {
         if (_debitWordRe.hasMatch(type)) isDr = true;
       }
       isDr ??= _directionFromText('${details ?? ''} ${text(Role.remarks) ?? ''}');
+      // any other column of the row ("Mode: UPI CR", a payer name column, ...)
+      isDr ??= _directionFromText(
+        [
+          for (final l in a.lines)
+            for (final w in l)
+              if (!moneyRoles.contains(roleOfWord[w])) w.text,
+        ].join(' '),
+      );
+      if (isDr == null && !roles.contains(Role.balance) && am.first.value > 0) unknownDirection++;
       if (isDr == false) {
         credit = am.first.value;
       } else {
@@ -947,6 +978,10 @@ _Result? _tableStrategy(List<_Line> lines) {
     hasBalance: roles.contains(Role.balance),
     upiColumns: upiColumns,
     columns: columns,
+    warnings: [
+      if (unknownDirection > 0)
+        '$unknownDirection payment(s) had no money-in/money-out direction and were counted as spent – please review them.',
+    ],
   );
 }
 
@@ -1025,13 +1060,16 @@ _Result _lineStrategy(List<_Line> lines) {
 
   // Build raw rows: amounts in reading order + remaining text.
   final raws = <(DateTime, List<Amount>, String)>[];
+  var failed = 0;
   for (final a in anchors) {
     final amts = <Amount>[];
     final txt = <String>[];
     var skippedDate = false;
+    var isFailed = false;
     for (final l in a.lines) {
       for (var i = 0; i < l.length; i++) {
         final w = l[i];
+        if (_isStatusCell(l, i)) isFailed = true;
         if (!skippedDate) {
           final d = _dateAt(l, i);
           if (d != null) {
@@ -1049,14 +1087,15 @@ _Result _lineStrategy(List<_Line> lines) {
       }
     }
     if (amts.isEmpty) continue;
-    raws.add((a.date, amts, txt.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim()));
+    final text = txt.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (isFailed) {
+      failed++;
+      continue;
+    }
+    raws.add((a.date, amts, text));
   }
-  final failed = raws
-      .where((r) => RegExp(r'\b(failed|declined|pending)\b', caseSensitive: false).hasMatch(r.$3))
-      .length;
-  final good = raws
-      .where((r) => !RegExp(r'\b(failed|declined|pending)\b', caseSensitive: false).hasMatch(r.$3))
-      .toList();
+  // "Opening Balance 12,345.00", "B/F", "Closing balance": a balance, not a payment.
+  final good = raws.where((r) => !_balanceLineRe.hasMatch(r.$3)).toList();
 
   // Interpretation A: last amount = balance, the one before = transaction amount.
   List<ParsedRow> withBalance(List<(DateTime, List<Amount>, String)> rs) {
@@ -1065,6 +1104,7 @@ _Result _lineStrategy(List<_Line> lines) {
     for (final r in rs) {
       if (r.$2.length < 2) {
         final a = r.$2.first;
+        if (a.value <= 0) continue;
         final dr = a.isDebit ?? _directionFromText(r.$3) ?? true;
         out.add(ParsedRow(r.$1, r.$3, dr ? a.value : 0, dr ? 0 : a.value, null));
         continue;
@@ -1072,8 +1112,12 @@ _Result _lineStrategy(List<_Line> lines) {
       final bal = r.$2.last.value;
       // SBI-like "debit credit balance": the non-zero one before balance
       final cands = r.$2.sublist(0, r.$2.length - 1).where((a) => a.value > 0).toList();
-      final amt = cands.isEmpty ? 0.0 : cands.last.value;
-      bool? dr = cands.isEmpty ? null : cands.last.isDebit;
+      if (cands.isEmpty) {
+        prev = bal; // no non-zero amount before the balance: nothing was paid
+        continue;
+      }
+      final amt = cands.last.value;
+      bool? dr = cands.last.isDebit;
       if (prev != null) {
         if ((prev - amt - bal).abs() <= 0.05) dr = true;
         if ((prev + amt - bal).abs() <= 0.05) dr = false;
@@ -1088,20 +1132,52 @@ _Result _lineStrategy(List<_Line> lines) {
   // Interpretation B: first amount is the transaction, no balance.
   List<ParsedRow> noBalance(List<(DateTime, List<Amount>, String)> rs) => [
     for (final r in rs)
-      () {
-        final a = r.$2.first;
-        final dr = a.isDebit ?? _directionFromText(r.$3) ?? true;
-        return ParsedRow(r.$1, r.$3, dr ? a.value : 0, dr ? 0 : a.value, null);
-      }(),
+      if (r.$2.first.value > 0)
+        () {
+          final a = r.$2.first;
+          final dr = a.isDebit ?? _directionFromText(r.$3) ?? true;
+          return ParsedRow(r.$1, r.$3, dr ? a.value : 0, dr ? 0 : a.value, null);
+        }(),
   ];
 
-  final chrono = good.length >= 2 && good.first.$1.isAfter(good.last.$1) ? good.reversed.toList() : good;
-  final a = withBalance(chrono);
+  var chrono = good.length >= 2 && good.first.$1.isAfter(good.last.$1) ? good.reversed.toList() : good;
+  var a = withBalance(chrono);
+  if (good.length >= 2 && good.first.$1 == good.last.$1) {
+    // all on one date: keep the order whose running balance checks out
+    final rev = good.reversed.toList();
+    final b = withBalance(rev);
+    if (_countMismatches(b) < _countMismatches(a)) {
+      chrono = rev;
+      a = b;
+    }
+  }
   final consistent = a.length < 2 ? 0 : a.length - 1 - _countMismatches(a);
   final multi = chrono.where((r) => r.$2.length >= 2).length;
   final useA = multi >= chrono.length * 0.6 && consistent >= (a.length - 1) * 0.6;
   final rows = (useA ? a : noBalance(chrono)).map(_enrichFreeText).toList();
   return _Result('lines', rows, useA ? _countMismatches(rows) : 0, failed, hasBalance: useA);
+}
+
+final _balanceLineRe = RegExp(
+  r'^(?:opening|closing)\s+bal|\b(?:b/f|c/f|brought\s+forward|carried\s+forward|balance\s+forward)\b',
+  caseSensitive: false,
+);
+final _statusWordRe = RegExp(
+  r'^(failed|failure|declined|rejected|pending|cancell?ed|expired|reversed|unsuccessful|timed\s?out)\.?$',
+  caseSensitive: false,
+);
+
+/// Whether word [i] of line [l] is a failed/pending status rather than part of a note such as
+/// "pending rent": the status word sits alone in its cell (a column gap on both sides) or follows
+/// a "Status" label.
+bool _isStatusCell(_Line l, int i) {
+  final w = l[i];
+  if (!_statusWordRe.hasMatch(w.text)) return false;
+  if (i > 0 && RegExp(r'^status:?$', caseSensitive: false).hasMatch(l[i - 1].text)) return true;
+  final gap = math.max(4.0, w.height * 0.8);
+  final aloneLeft = i == 0 || w.left - l[i - 1].right > gap;
+  final aloneRight = i == l.length - 1 || l[i + 1].left - w.right > gap;
+  return aloneLeft && aloneRight;
 }
 
 /// Pulls payee / VPA out of free text ("Paid to SHUKRIYA BAKERY", "x@ybl").
