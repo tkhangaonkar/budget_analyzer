@@ -45,6 +45,10 @@ void main() {
       ('Steam steamgames@ybl', null),
       ('Tubers Farm', null),
       ('Kolar Traders', null),
+      ('Olakkal Stores', null),
+      ('Olafsson', null),
+      ('Cab olacabs@icici', 'transport'),
+      ('olamoney', 'transport'),
     ]) {
       test('"$text" -> $want', () => expect(_c.categoryForMerchant(text), want));
     }

@@ -86,6 +86,7 @@ const merchantKeywords = <String, String>{
   'instamart': 'groceries',
   'uber': 'transport',
   'olacabs': 'transport',
+  'olamoney': 'transport',
   'ola': 'transport',
   'rapido': 'transport',
   'irctc': 'transport',
@@ -162,8 +163,9 @@ const merchantKeywords = <String, String>{
 /// Short brand keywords that are distinctive enough to match anywhere ("myjio@sbi", "PVRINOX").
 const _shortBrandsAnywhere = {'jio', 'pvr', 'inox'};
 
-/// Short brand keywords that may start a joined word ("uberindia@axis", "olamoney") but not end one ("tubers").
-const _shortBrandsPrefix = {'uber', 'ola'};
+/// Short brand keywords that may start a joined word ("uberindia@axis") but not end one ("tubers").
+/// Not "ola": it starts names ("Olakkal", "Olafsson"); "olacabs" and "olamoney" are listed in full.
+const _shortBrandsPrefix = {'uber'};
 
 /// Keywords of 4 letters or fewer ("vi", "lic", "tea") must be whole words, or "Ravi" is Bills and
 /// "Public" is Investments; a few brands are exempt above. Longer keywords may sit inside a VPA
