@@ -20,7 +20,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// The list must end empty.
 const notYetMigrated = {
   'lib/ui/import_flow.dart',
-  'lib/ui/insights_screen.dart',
   'lib/ui/more_screen.dart',
   'lib/ui/transactions_screen.dart',
   'lib/ui/voice_screen.dart',
