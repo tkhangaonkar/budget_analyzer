@@ -42,12 +42,12 @@ class MoreScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.mic),
             title: const Text('Add by voice'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen())),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const VoiceScreen())),
           ),
           ListTile(
             leading: const Icon(Icons.edit_note),
             title: const Text('Add transaction manually'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TxnEditScreen())),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TxnEditScreen())),
           ),
           if (s.lastImportDebug.isNotEmpty)
             ListTile(
@@ -56,14 +56,14 @@ class MoreScreen extends StatelessWidget {
               subtitle: Text(s.lastImportDebug.first),
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => ImportDebugScreen(lines: s.lastImportDebug)),
+                MaterialPageRoute<void>(builder: (_) => ImportDebugScreen(lines: s.lastImportDebug)),
               ),
             ),
           ListTile(
             leading: const Icon(Icons.account_balance),
             title: const Text('Accounts'),
             subtitle: Text(s.accounts.isEmpty ? 'None yet' : s.accounts.join(', ')),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _AccountsPage())),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const _AccountsPage())),
           ),
           const Divider(),
           ListTile(
@@ -74,13 +74,13 @@ class MoreScreen extends StatelessWidget {
                   ? 'Which UPI note goes to which category'
                   : '${s.unknownNotes.length} unknown note(s) to map',
             ),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TagsPage())),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TagsPage())),
           ),
           ListTile(
             leading: const Icon(Icons.rule),
             title: const Text('Remembered payees'),
             subtitle: Text('${s.payeeRules.length} payee rule(s)'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _RulesPage())),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const _RulesPage())),
           ),
           ListTile(
             leading: const Icon(Icons.category_outlined),

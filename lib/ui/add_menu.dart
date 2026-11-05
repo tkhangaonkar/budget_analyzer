@@ -40,8 +40,8 @@ Future<void> showAddMenu(BuildContext context) async {
     case 0:
       await importStatement(context);
     case 1:
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen()));
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const VoiceScreen()));
     case 2:
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const TxnEditScreen()));
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TxnEditScreen()));
   }
 }

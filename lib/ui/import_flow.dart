@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,7 +57,7 @@ Future<void> importStatement(BuildContext context) async {
       ),
     );
     if (show == true && context.mounted) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => ImportDebugScreen(lines: result!.debugLines)));
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ImportDebugScreen(lines: result!.debugLines)));
     }
     return;
   }
@@ -110,18 +112,20 @@ Future<void> importStatement(BuildContext context) async {
 }
 
 Future<T> _withProgress<T>(BuildContext context, Future<T> f) async {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 20),
-            Expanded(child: Text('Reading statement…')),
-          ],
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 20),
+              Expanded(child: Text('Reading statement…')),
+            ],
+          ),
         ),
       ),
     ),

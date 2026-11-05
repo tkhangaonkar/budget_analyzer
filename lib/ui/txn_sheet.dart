@@ -86,7 +86,8 @@ class _TxnSheetState extends State<_TxnSheet> {
                 IconButton.filledTonal(
                   tooltip: 'Edit',
                   icon: const Icon(Icons.edit),
-                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TxnEditScreen(txn: t))),
+                  onPressed: () =>
+                      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TxnEditScreen(txn: t))),
                 ),
               ],
             ),
