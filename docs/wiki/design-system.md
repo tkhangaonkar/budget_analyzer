@@ -55,6 +55,20 @@ brightnesses) and `test/analytics_helpers_test.dart`.
 - The flutter test renderer draws `BoxShadow` without blur, so CTA and nav glows look like hard bands in goldens.
   Judge glow on a device.
 
+## Review fixes (2026-11-05)
+
+- On 2026-11-05 an independent review of `wp-lane-c` approved WP6 with nits, fixed in
+  tkhangaonkar/budget_analyzer@7614f8b. As of that commit:
+  - `test/standards_test.dart` scans all of `lib/`, not only `lib/ui`. It strips comments with a string-aware
+    lexer, so `'http://x'` and `/* … */` no longer hide code. It flags any `Color(...)` or `Color.from*(...)`
+    constructor, `Colors.*` (except `transparent`) and `FontWeight.*`. Its chart check also flags `.elementAt` and
+    resolves tear-offs (`getTitlesWidget: _title`) to their declaration in the same file. It reports tear-offs
+    it cannot resolve.
+  - `lib/models/models.dart` joined the allow-list for `SpendCategory.col` (another lane owned it on 2026-11-05).
+  - The release error screen moved from `main.dart` to `ErrorPanel` in `theme.dart`.
+  - `ChartStyle.barTooltip` takes a named `getTooltipItem:` closure, so the chart check sees callers' code.
+  - The `HeroAmount` change chip ellipsizes instead of overflowing (tested 360 wide at 1.5× text).
+
 ## Deferred
 
 - The Dark/Light/System setting (stored as `theme` in the AppState JSON) needs `lib/data/app_state.dart`, which
