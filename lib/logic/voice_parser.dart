@@ -78,7 +78,13 @@ String _wordsToNumbers(String s) {
     while (j < tokens.length) {
       final w = tokens[j];
       if (_units.containsKey(w) && !(w == 'a' || w == 'an')) {
-        current += _units[w]!;
+        final v = _units[w]!;
+        if (v >= 20 && v % 10 == 0 && current > 0 && current < 100 && !(current >= 20 && current % 10 == 0)) {
+          // "one fifty" = 150, "twelve fifty" = 1250: a tens word after a small number means hundreds
+          current = current * 100 + v;
+        } else {
+          current += v;
+        }
       } else if (_scales.containsKey(w)) {
         final sc = _scales[w]!;
         if (sc == 100) {
@@ -100,11 +106,57 @@ String _wordsToNumbers(String s) {
   return out.join(' ');
 }
 
-final _amountRe = RegExp(
-  r'(?:₹|rs\.?|inr|rupees?)?\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\s*(?:₹|rs\.?|rupees?|bucks)?',
-);
+final _numberRe = RegExp(r'(?<![\d.])(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?(?![\d])');
+final _currencyBeforeRe = RegExp(r'(?:₹|\brs\.?|\binr|\brupees?)\s*$');
+final _currencyAfterRe = RegExp(r'^\s*(?:₹|rs\b\.?|inr\b|rupees?\b|bucks\b|/-)');
+final _moneyWordBeforeRe = RegExp(r'\b(?:for|of|costs?|worth|paid|spent|was|is)\s+$');
+
+/// Words that may follow an amount without making it a count ("2 shirts" is a count).
+const _notCountWords = {
+  'for', 'on', 'at', 'to', 'from', 'in', 'by', 'via', 'using', 'with', 'and', 'also', 'plus', 'then', //
+  'only', 'cash', 'upi', 'gpay', 'phonepe', 'paytm', 'pop', 'back', 'refund', 'salary', 'each', 'total',
+  'spent', 'paid', 'received', 'yesterday', 'today', 'tonight', 'ago', 'last', 'this',
+};
+
+/// The money amount among the numbers of one part: a number with a currency word wins, then one
+/// after "for"/"paid"/…, then the last one. Counts ("2 shirts") are used only when nothing else is
+/// left, and then the largest is taken.
+({double value, int start, int end, bool count})? _pickAmount(String part) {
+  final cands = <({double value, int start, int end, int score, bool count})>[];
+  for (final n in _numberRe.allMatches(part)) {
+    final before = part.substring(0, n.start), after = part.substring(n.end);
+    final value = double.parse('${n.group(1)!.replaceAll(',', '')}.${n.group(2) ?? '0'}');
+    final cb = _currencyBeforeRe.firstMatch(before), ca = _currencyAfterRe.firstMatch(after);
+    final next = RegExp(r'^\s+([a-z]+)\b').firstMatch(after)?.group(1);
+    final currency = cb != null || ca != null;
+    // part of a word ("30th", "4g", "qr60"): not an amount
+    if (!currency && (RegExp(r'[a-z]$').hasMatch(before) || RegExp(r'^[a-z]').hasMatch(after))) continue;
+    // "500 feb 30": a month after a number is not a noun, and "feb 30" is a leftover date, not money
+    final afterMonth = RegExp(r'\b([a-z]+)\s+$').firstMatch(before)?.group(1);
+    final count =
+        !currency &&
+        ((next != null && !_notCountWords.contains(next) && !_monthWordRe.hasMatch(next)) ||
+            (afterMonth != null && _monthWordRe.hasMatch(afterMonth)));
+    final score = currency ? 2 : (_moneyWordBeforeRe.hasMatch(before) ? 1 : 0);
+    final start = cb == null ? n.start : n.start - cb.group(0)!.length;
+    final end = ca == null ? n.end : n.end + ca.group(0)!.length;
+    cands.add((value: value, start: start, end: end, score: score, count: count));
+  }
+  if (cands.isEmpty) return null;
+  final money = cands.where((c) => !c.count).toList();
+  if (money.isEmpty) {
+    final c = cands.reduce((a, b) => b.value > a.value ? b : a);
+    return (value: c.value, start: c.start, end: c.end, count: true);
+  }
+  final best = money.reduce((a, b) => b.score > a.score || (b.score == a.score && a.score == 0) ? b : a);
+  return (value: best.value, start: best.start, end: best.end, count: false);
+}
+
+// "got"/"get" mean money in only next to a money-in word in the same clause (not across "and"/"then"): "got 200 from Tejas", "got paid 5000",
+// "got 500 interest".
+// "got vegetables 200" is spending.
 final _creditRe = RegExp(
-  r'\b(received|receive|got|get|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
+  r'\b(received|receive|(?:got|get)(?=(?:\s+(?!(?:and|then|also|plus)\b)\S+){0,3}?\s+(?:from|salary|back|refund\w*|paid|bonus|interest|reimburs\w*|cashback|dividend|credited|returned|stipend|pension)\b)|credited|salary|refund(ed)?|cashback|paid back|returned|gave me|sent me|income|earned|deposit(ed)?)\b',
 );
 const _months = {
   'jan': 1,
@@ -149,26 +201,35 @@ final _stop = RegExp(
     if (diff == 0) diff = 7;
     return (today.subtract(Duration(days: diff)), s.replaceFirst(wd.group(0)!, ' '));
   }
-  // "on 5th", "on 5th november", "5 nov", "november 5"
+  // "on 5th", "on 5th november", "5 nov", "november 5". A bare "on 3" is not a date ("on 3 movie tickets"):
+  // it needs an ordinal or a month word.
   final dm = RegExp(
-    r'\b(?:on (?:the )?)?(\d{1,2})(?:st|nd|rd|th)?(?: of)?(?: (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)?\b(?=(?: |$))',
-  ).allMatches(s).where((m) => m.group(0)!.contains(RegExp(r'on|st|nd|rd|th')) || m.group(2) != null).firstOrNull;
+    r'\b(?:on (?:the )?)?(\d{1,2})(st|nd|rd|th)?(?: of)?(?: (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)?\b(?=(?: |$))',
+  ).allMatches(s).where((m) => m.group(2) != null || m.group(3) != null).firstOrNull;
   if (dm != null) {
-    final d = int.parse(dm.group(1)!);
-    final mo = dm.group(2) != null ? _months[dm.group(2)!]! : today.month;
-    var dt = DateTime(today.year, mo, d);
-    if (dt.isAfter(today)) dt = dm.group(2) != null ? DateTime(today.year - 1, mo, d) : DateTime(today.year, mo - 1, d);
-    if (d >= 1 && d <= 31) return (dt, s.replaceFirst(dm.group(0)!, ' '));
+    final dt = _pastDay(today, dm.group(3) == null ? null : _months[dm.group(3)!], int.parse(dm.group(1)!));
+    if (dt != null) return (dt, s.replaceFirst(dm.group(0)!, ' '));
   }
   final md = RegExp(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})(?:st|nd|rd|th)?\b')
       .firstMatch(s);
   if (md != null) {
-    final mo = _months[md.group(1)!]!;
-    var dt = DateTime(today.year, mo, int.parse(md.group(2)!));
-    if (dt.isAfter(today)) dt = DateTime(today.year - 1, mo, dt.day);
-    return (dt, s.replaceFirst(md.group(0)!, ' '));
+    final dt = _pastDay(today, _months[md.group(1)!], int.parse(md.group(2)!));
+    if (dt != null) return (dt, s.replaceFirst(md.group(0)!, ' '));
   }
   return (today, s);
+}
+
+/// The latest date on or before [today] with day [d] (in [month] when given) that exists:
+/// "on 30th" said on 3 March is 30 January, not "30 February" (which DateTime turns into 2 March).
+DateTime? _pastDay(DateTime today, int? month, int d) {
+  if (d < 1 || d > 31) return null;
+  for (var k = 0; k <= 12; k++) {
+    final dt = month == null ? DateTime(today.year, today.month - k, d) : DateTime(today.year - k, month, d);
+    if (dt.day != d) continue; // no such day in that month
+    if (!dt.isAfter(today)) return dt;
+    if (month != null && k >= 4) break; // e.g. 29 February: stop after a few years
+  }
+  return null;
 }
 
 String _phraseAfter(String s, String keyword) {
@@ -215,6 +276,7 @@ const _filler = {
   'expense',
   'of',
   'got',
+  'get',
   'received',
   'me',
   'just',
@@ -245,13 +307,19 @@ const _filler = {
   'then',
 };
 
+final _monthWordRe = RegExp(
+  r'^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t|tember)?|oct(ober)?|nov(ember)?|dec(ember)?)$',
+);
+
 /// Parses one or more transactions from a sentence.
 List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categorizer}) {
   now ??= DateTime.now();
   var s = ' ${input.toLowerCase()} '
       .replaceAll(RegExp(r'[!?;]'), ' ')
       .replaceAll(RegExp(r'(?<=\d),(?=\d)'), ',')
-      .replaceAll(RegExp(r'(?<!\d)[.,](?!\d)'), ' ')
+      // a comma that is not inside a number ends a clause: "got a haircut, paid 200"
+      .replaceAll(RegExp(r'(?<!\d),|,(?!\d)'), ' and ')
+      .replaceAll(RegExp(r'(?<!\d)\.(?!\d)'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   s = _wordsToNumbers(s);
@@ -260,11 +328,12 @@ List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categori
 
   // Split "40 for tea and 100 for snacks" into parts that each carry an amount.
   final parts = <String>[];
-  final pieces = rest.split(RegExp(r'\b(?:and|also|plus|then)\b|,(?!\d)'));
+  final pieces = rest.split(RegExp(r'\b(?:and|also|plus|then)\b'));
   var buf = '';
   for (final p in pieces) {
-    final hasAmt = RegExp(r'\d').hasMatch(p);
-    if (hasAmt && RegExp(r'\d').hasMatch(buf)) {
+    // a piece with only a count ("bought 2 shirts") belongs with the next one
+    bool hasMoney(String x) => _pickAmount(' $x ')?.count == false;
+    if (hasMoney(p) && hasMoney(buf)) {
       parts.add(buf);
       buf = p;
     } else {
@@ -277,13 +346,11 @@ List<VoiceDraft> parseSpoken(String input, {DateTime? now, Categorizer? categori
   final out = <VoiceDraft>[];
   for (final raw in parts) {
     final part = ' ${raw.trim()} ';
-    final am = _amountRe.allMatches(part).where((m) => m.group(1) != null).toList();
-    if (am.isEmpty) continue;
-    // ignore numbers that are part of names like "7 eleven"? take the largest money-looking one
-    final m = am.first;
-    final amount = double.parse('${m.group(1)!.replaceAll(',', '')}.${m.group(2) ?? '0'}');
+    final m = _pickAmount(part);
+    if (m == null) continue;
+    final amount = m.value;
     if (amount <= 0) continue;
-    final text = part.replaceFirst(m.group(0)!, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final text = part.replaceRange(m.start, m.end, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
     final isCredit = _creditRe.hasMatch(part) || (globalCredit && parts.length == 1);
 
     var payee = _phraseAfter(text, isCredit ? 'from' : 'at');

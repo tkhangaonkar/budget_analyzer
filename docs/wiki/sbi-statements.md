@@ -9,4 +9,20 @@ Source: owner conversation, 2026-11-03, unless noted.
 - In response, the parser was rewritten to be template-independent in tkhangaonkar/budget_analyzer@08b6c4b (released as v1.0.3).
 - As of tkhangaonkar/budget_analyzer@08b6c4b, the fixtures in `test/fixtures` are synthetic, not real statements.
 - The short SBI notes are why bank rows are merged with UPI app rows; see [pop-upi-statements.md](pop-upi-statements.md).
+- On 2026-11-05 WP4 ([docs/PLAN.md](../PLAN.md) A1-9, A1-11) changed the parser in
+  tkhangaonkar/budget_analyzer@1f6924d on branch `wp-lane-b` (not yet merged). As of that commit:
+  - UPI narrations are read from the right (`/<bank>/<vpa>/<note>`), so a payee containing "/"
+    (`M/S SHARMA STORES`) keeps its bank code, VPA and note. Before it, the bank code (`YESB`) became the UPI id,
+    so `payeeKey` was shared by every payee of that bank and "Remember" recategorised unrelated payees.
+  - A review on 2026-11-05 found that the right-anchored reading shifted fields when extra segments follow an
+    UPPER-case note (`RAVI/SBIN/ravi.k/RENT/OCT1/x`). As of tkhangaonkar/budget_analyzer@4c1f71c the bank code is
+    the first bank-code-looking segment after the payee, moved right only while the next segment is also a bank
+    code (`RAM/SITA/YESB`); `M/S SHARMA STORES` still reads correctly.
+  - As of tkhangaonkar/budget_analyzer@d4a43e1 every narration used by the tests and reviews (the real SHUKRIYA,
+    SANTHOSH, TEJAS, RAKESH and TAJ CAFE rows, M/S and extra-segment cases) is in `test/parser_corpus_test.dart`;
+    see [parser-regressions.md](parser-regressions.md).
+  - Statements read without a table header (the "lines" strategy) skip opening/closing balance, B/F and
+    carried-forward lines and rows with no non-zero amount. Before it, an opening balance became a debit.
+  - Newest-first statements whose rows all share one date are ordered by the running balance.
+  - Tests: `test/parser_edge_test.dart`, built from synthetic positioned words, not PDFs.
 - Related: [owner-preferences.md](owner-preferences.md), [release-and-signing.md](release-and-signing.md).
