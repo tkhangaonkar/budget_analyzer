@@ -74,5 +74,34 @@ brightnesses) and `test/analytics_helpers_test.dart`.
 - The Dark/Light/System setting (stored as `theme` in the AppState JSON) needs `lib/data/app_state.dart`, which
   lane A owned on 2026-11-05. It moves to WP10 with the More screen's Appearance row.
 
+## WP7: shell, nav and Dashboard (2026-11-05)
+
+Implementation in tkhangaonkar/budget_analyzer@0b13083 on branch `wp7`. As of that commit:
+
+- The shell (`lib/main.dart`) uses `PillNavBar` with `extendBody: true`. The Dashboard pads its own list
+  for the floating nav; the other tabs are wrapped so they stop above it until WP8 to WP10 restyle them.
+  The Add FAB is gone from the Dashboard (its quick actions replace it) and is a `GradientIconButton`
+  (tooltip "Add") on Payments only. The lock screen uses an `IconBadge` and a `GradientButton`.
+- `main()` runs the app, then awaits `AppState.load()`; `LockGate` shows a spinner on the glow meanwhile.
+- First-run `WelcomeScreen` (`lib/ui/welcome_screen.dart`): shown while `AppState.onboarded` is false, there
+  is no data and no load error. "Import statement" and "Skip" set the flag (saved as `onboarded`; a file
+  without the key counts as onboarded). See [persistence-and-backups.md](persistence-and-backups.md).
+- Dashboard: header, glass month and account pills (`MonthBar` in `common.dart`), `HeroAmount` with
+  `monthToDateDelta`, Import/Voice/Add `PillButton`s (Add opens the add menu), a Received/Saved glass row,
+  a thin donut (the -1 touch guard and `test/pie_tap_test.dart` unchanged), category rows with badge,
+  "N payments · share" subtitle, 6-month `Sparkline` and delta, top 3 insights, `ChartStyle` charts
+  (gradient spent bars, cyan received) and top payees.
+- New tokens/widgets in `theme.dart`: `display` and `body` text styles, `GlassPill`, `GradientIconButton`,
+  `AppTokens.catColor(SpendCategory)`, `builtinCategoryColors` and `categoryPalette`. Built-in categories
+  now carry `SpendCategory.builtinColor` (0) and take their colour from the token map by id; custom
+  categories keep their stored ARGB int, so data files and backups are unchanged. Uncategorized is drawn
+  in a muted text colour.
+- `common.dart` is token-only (`SectionCard` is a typedef of `GlassCard`, gradient `BudgetBar`). It,
+  `dashboard_screen.dart` and `lib/models/models.dart` left the `notYetMigrated` list.
+- Screenshots: `docs/screenshots/dashboard_dark.png`, `dashboard_light.png`, `welcome_dark.png` from
+  `SHOTS=1 flutter test --update-goldens test/ui_smoke_test.dart` (Roboto Light/Regular/Medium/Bold loaded).
+  On 2026-11-05 a review of the renders led to a muted Uncategorized colour (the default grey dominated the
+  donut) and to hiding the per-category delta when there is no previous month (it read "new" on every row).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

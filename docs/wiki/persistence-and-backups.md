@@ -45,5 +45,16 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
   other lanes at the time (PLAN WP6/WP10). `load()` no longer throws, so the spinner cannot hang on a load error.
 - As of tkhangaonkar/budget_analyzer@1f6196b the `.bak` was not used on a failed load; tkhangaonkar/budget_analyzer@1771a79 fixed that (above).
 
+## Load banner and awaited load (WP7, 2026-11-05)
+
+- As of tkhangaonkar/budget_analyzer@0b13083, the Dashboard shows `LoadProblemBanner`, a dismissible glass
+  card, whenever `AppState.loadError` is set: "Your data file was damaged — restored from the last good copy"
+  when `recoveredFromBackup`, else "Your saved data could not be read", with the `loadError` text (which names
+  the kept-aside file) below. Dismiss calls `AppState.dismissLoadError()` (not saved). It also shows on the
+  empty Dashboard, and a load error suppresses the first-run welcome screen.
+- At that commit `main()` awaits `state.load()` after `runApp`, closing the WP2 gap above.
+- The data file gained `onboarded` (bool). A file without it loads as `true`, so existing users never see
+  the welcome screen. Round-trip tests in `test/persistence_test.dart`; banner tests in `test/dashboard_test.dart`.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).
