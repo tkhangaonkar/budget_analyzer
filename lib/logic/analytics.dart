@@ -407,3 +407,33 @@ List<Insight> buildInsights({
   out.sort((a, b) => order[a.level]!.compareTo(order[b.level]!));
   return out;
 }
+
+/// Net spend (expenses minus refunds) in [categoryId] for the [n] months ending with [endMonth], oldest first.
+/// Feeds the category sparklines (docs/PLAN.md B1).
+List<double> categoryTrend(Iterable<Txn> txns, String categoryId, Month endMonth, {int n = 6}) {
+  final months = <Month>[];
+  var m = endMonth;
+  for (var i = 0; i < n; i++) {
+    months.insert(0, m);
+    m = m.prev;
+  }
+  final out = List<double>.filled(months.length, 0);
+  for (final t in txns) {
+    if (t.category != categoryId) continue;
+    final i = months.indexOf(Month.of(t.date));
+    if (i >= 0) out[i] += t.spend;
+  }
+  return out;
+}
+
+/// Change in spending of [cur] against [prev], comparing like for like: when [today] falls in [cur],
+/// only days 1..today are counted in both months (capped at the length of [prev]). Otherwise whole months
+/// are compared. Returns a fraction (0.12 = 12% more), or null when [prev] has no spend in that window.
+double? monthToDateDelta(MonthSummary cur, MonthSummary prev, DateTime today) {
+  final mtd = cur.month.contains(today);
+  double upTo(MonthSummary s, int d) => s.daily.take(math.min(d, s.daily.length)).fold(0.0, (a, x) => a + x);
+  final c = upTo(cur, mtd ? today.day : cur.month.days);
+  final p = upTo(prev, mtd ? today.day : prev.month.days);
+  if (p <= 0) return null;
+  return (c - p) / p;
+}
