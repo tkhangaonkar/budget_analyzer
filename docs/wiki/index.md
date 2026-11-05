@@ -28,6 +28,7 @@
 
 ## Recurring problems
 
+- [parser-regressions.md](parser-regressions.md): fixes to the rule-based statement and voice parsers regress other phrasings; 2026-11-05 WP4 cases and the corpus tests that catch them.
 - [grey-screen-in-release.md](grey-screen-in-release.md): a grey screen in a release build means a build error; the 2026-11-05 donut-hole case and the lesson.
 
 ## Operations

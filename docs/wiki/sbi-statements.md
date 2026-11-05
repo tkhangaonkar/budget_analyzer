@@ -18,6 +18,9 @@ Source: owner conversation, 2026-11-03, unless noted.
     UPPER-case note (`RAVI/SBIN/ravi.k/RENT/OCT1/x`). As of tkhangaonkar/budget_analyzer@4c1f71c the bank code is
     the first bank-code-looking segment after the payee, moved right only while the next segment is also a bank
     code (`RAM/SITA/YESB`); `M/S SHARMA STORES` still reads correctly.
+  - As of tkhangaonkar/budget_analyzer@d4a43e1 every narration used by the tests and reviews (the real SHUKRIYA,
+    SANTHOSH, TEJAS, RAKESH and TAJ CAFE rows, M/S and extra-segment cases) is in `test/parser_corpus_test.dart`;
+    see [parser-regressions.md](parser-regressions.md).
   - Statements read without a table header (the "lines" strategy) skip opening/closing balance, B/F and
     carried-forward lines and rows with no non-zero amount. Before it, an opening balance became a debit.
   - Newest-first statements whose rows all share one date are ordered by the running balance.

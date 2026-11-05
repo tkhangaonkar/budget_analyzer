@@ -18,4 +18,8 @@ Source: owner conversation, 2026-11-04, unless noted.
   - As of tkhangaonkar/budget_analyzer@4c1f71c (after a 2026-11-05 review), a line holding only "pending" (a
     wrapped note) counts as a status only when it sits right of the amount, and a row that also says SUCCESS is
     never failed.
+  - As of tkhangaonkar/budget_analyzer@d4a43e1 (after a second 2026-11-05 review), a FAILED/PENDING cell right of
+    the amount always wins over "completed"/"success" elsewhere in the row ("Paid to ABC course completed ₹20.00
+    FAILED" is skipped). These rows are in `test/parser_corpus_test.dart`; see
+    [parser-regressions.md](parser-regressions.md).
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).

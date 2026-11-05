@@ -21,6 +21,13 @@ Source: [docs/PLAN.md](../PLAN.md) A1-12 to A1-14 and A3, unless noted.
 - A review on 2026-11-05 found that the "got"/"get" rule above was too narrow ("i got paid 5000" and "got 500
   interest" became spending). As of tkhangaonkar/budget_analyzer@4c1f71c, "got"/"get" also mean income before
   paid, bonus, interest, reimbursed, cashback, dividend, credited, returned, stipend or pension. The same commit
-  splits "tea 20 coffee 30" (no "and") into one entry per pair.
+  split "tea 20 coffee 30" (no "and") into one entry per pair.
+- A second review on 2026-11-05 found that the pair splitting broke numbered names ("flat 302 maintenance 2500"
+  became two payments) and that the got/get rule reached across clauses ("got a haircut and paid 200" became
+  income). In tkhangaonkar/budget_analyzer@d4a43e1 the pair splitting was removed ("tea 20 coffee 30" is one
+  entry again), the got/get rule stops at "and"/"then"/"also"/"plus" and at a comma outside a number, and a
+  month word after a number no longer makes it a count.
+- As of tkhangaonkar/budget_analyzer@d4a43e1, every sentence used by the tests and the reviews is in
+  `test/voice_corpus_test.dart` (54 rows); see [parser-regressions.md](parser-regressions.md).
 - The double-tap Save bug on the voice screen (PLAN.md A1-18) is UI work in WP5, not part of the parser.
 - Related: [sbi-statements.md](sbi-statements.md), [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).
