@@ -92,6 +92,44 @@ void main() {
     });
   }
 
+  // WP8 screenshots: Payments in both themes, the payment sheet and the edit screen.
+  for (final dark in [true, false]) {
+    final theme = dark ? 'dark' : 'light';
+    testWidgets('payments, sheet and edit render at phone size ($theme)', (tester) async {
+      await tester.runAsync(_loadFonts);
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      final s = await _fixtureState(tester);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: s,
+          child: BudgetApp(themeMode: dark ? ThemeMode.dark : ThemeMode.light),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.state<HomeShellState>(find.byType(HomeShell)).go(1);
+      await tester.pumpAndSettle();
+      expect(find.text('Needs category'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      if (shots) await expectLater(find.byType(BudgetApp), matchesGoldenFile('shots/payments_$theme.png'));
+      await tester.tap(find.text('Netflix').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Remember for Netflix'), findsOneWidget);
+      if (shots) await expectLater(find.byType(BudgetApp), matchesGoldenFile('shots/sheet_$theme.png'));
+      await tester.tap(find.byTooltip('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit transaction'), findsOneWidget);
+      if (shots) await expectLater(find.byType(BudgetApp), matchesGoldenFile('shots/edit_$theme.png'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a category'), findsOneWidget);
+      if (shots) await expectLater(find.byType(BudgetApp), matchesGoldenFile('shots/picker_$theme.png'));
+    });
+  }
+
   testWidgets('all tabs render with data at phone size', (tester) async {
     await tester.runAsync(_loadFonts);
     tester.view.physicalSize = const Size(1080, 2400);
