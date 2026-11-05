@@ -234,6 +234,36 @@ void main() {
         expect(find.textContaining('%'), findsOneWidget);
       });
 
+      testWidgets('ErrorPanel shows the error text in the danger colour', (tester) async {
+        await tester.pumpWidget(_app(b, const ErrorPanel(message: 'RangeError: boom')));
+        final t = b == Brightness.dark ? AppTokens.dark : AppTokens.light;
+        expect(find.text('RangeError: boom'), findsOneWidget);
+        expect(tester.widget<Icon>(find.byIcon(Icons.error_outline)).color, t.danger);
+      });
+
+      testWidgets('HeroAmount fits 360 wide at 1.5x text with a long change label', (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          _app(
+            b,
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: HeroAmount(
+                label: 'Spent this month',
+                value: 1234567.89,
+                delta: -0.123,
+                deltaLabel: 'vs the same days of September last year',
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('Sparkline paints any list, including empty and flat', (tester) async {
         await tester.pumpWidget(
           _app(

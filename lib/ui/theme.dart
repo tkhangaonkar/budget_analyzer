@@ -692,9 +692,13 @@ class HeroAmount extends StatelessWidget {
               color: color,
               semanticLabel: up ? 'up' : 'down',
             ),
-          Text(
-            '$pct%${deltaLabel.isEmpty ? '' : ' $deltaLabel'}',
-            style: t.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+          Flexible(
+            child: Text(
+              '$pct%${deltaLabel.isEmpty ? '' : ' $deltaLabel'}',
+              style: t.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
@@ -827,13 +831,49 @@ class ChartStyle {
   TextStyle get axisLabel => t.caption.copyWith(fontSize: 11);
   TextStyle get tooltipText => t.caption.copyWith(color: t.textHi, fontWeight: FontWeight.w600);
 
-  /// A glass tooltip for bar charts; [item] builds the text for one rod.
-  BarTouchTooltipData barTooltip(GetBarTooltipItem item) => BarTouchTooltipData(
-    getTooltipItem: item,
+  /// A glass tooltip for bar charts; [getTooltipItem] builds the text for one rod. Pass a closure: the
+  /// standards test checks closures under this name for unguarded indexing.
+  BarTouchTooltipData barTooltip({required GetBarTooltipItem getTooltipItem}) => BarTouchTooltipData(
+    getTooltipItem: (group, groupIndex, rod, rodIndex) => getTooltipItem(group, groupIndex, rod, rodIndex),
     getTooltipColor: (_) => t.sheet,
     tooltipBorder: BorderSide(color: t.border),
     tooltipBorderRadius: BorderRadius.circular(AppTokens.rSm),
     fitInsideHorizontally: true,
     fitInsideVertically: true,
   );
+}
+
+/// What a screen shows instead of a grey box when it fails to draw (release builds). Installed as
+/// `ErrorWidget.builder` in main.dart. See docs/wiki/grey-screen-in-release.md.
+class ErrorPanel extends StatelessWidget {
+  final String message;
+  const ErrorPanel({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Material(
+      color: t.bg,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppTokens.s6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline, size: 40, color: t.danger),
+              const SizedBox(height: AppTokens.s3),
+              Text('Something went wrong on this screen', style: t.title.copyWith(fontSize: 18)),
+              const SizedBox(height: AppTokens.s2),
+              Text(
+                'Closing and reopening the app should clear it. Please send a screenshot of this message:',
+                style: TextStyle(color: t.textMid),
+              ),
+              const SizedBox(height: AppTokens.s3),
+              SelectableText(message, style: TextStyle(fontSize: 12, color: t.textHi)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
