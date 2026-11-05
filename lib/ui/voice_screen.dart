@@ -8,6 +8,7 @@ import '../logic/analytics.dart';
 import '../logic/voice_parser.dart';
 import '../models/models.dart';
 import 'txn_edit_screen.dart';
+import 'theme.dart';
 
 class _Msg {
   final bool fromUser;
@@ -291,7 +292,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
             children: [
               Row(
                 children: [
-                  Icon(cat?.iconData ?? Icons.help_outline, color: cat?.col ?? theme.colorScheme.outline),
+                  Icon(
+                    cat?.iconData ?? Icons.help_outline,
+                    color: cat == null ? theme.colorScheme.outline : AppTokens.of(context).catColor(cat),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

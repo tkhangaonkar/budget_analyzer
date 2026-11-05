@@ -7,6 +7,7 @@ import '../logic/analytics.dart';
 import '../models/models.dart';
 import 'common.dart';
 import 'txn_sheet.dart';
+import 'theme.dart';
 
 class TransactionsScreen extends StatefulWidget {
   const TransactionsScreen({super.key});
@@ -176,8 +177,8 @@ class TxnTile extends StatelessWidget {
     ].join(' · ');
     return ListTile(
       leading: CircleAvatar(
-        backgroundColor: c.col.withValues(alpha: 0.15),
-        child: Icon(c.iconData, color: c.col, size: 20),
+        backgroundColor: AppTokens.of(context).catColor(c).withValues(alpha: 0.15),
+        child: Icon(c.iconData, color: AppTokens.of(context).catColor(c), size: 20),
       ),
       title: Text(t.payee, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),

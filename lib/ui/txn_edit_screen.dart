@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import '../models/models.dart';
 import 'txn_sheet.dart';
+import 'theme.dart';
 
 /// Add a new transaction, or edit an existing one ([txn] != null).
 class TxnEditScreen extends StatefulWidget {
@@ -183,7 +184,10 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: Icon(cat?.iconData ?? Icons.auto_awesome, color: cat?.col),
+                    leading: Icon(
+                      cat?.iconData ?? Icons.auto_awesome,
+                      color: cat == null ? null : AppTokens.of(context).catColor(cat),
+                    ),
                     title: const Text('Category'),
                     trailing: Text(cat?.name ?? 'Automatic'),
                     onTap: () async {

@@ -5,6 +5,7 @@ import '../data/app_state.dart';
 import '../logic/analytics.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'theme.dart';
 
 class BudgetsScreen extends StatefulWidget {
   const BudgetsScreen({super.key});
@@ -141,8 +142,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> with MonthSelection {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
-        backgroundColor: c.col.withValues(alpha: 0.15),
-        child: Icon(c.iconData, color: c.col, size: 20),
+        backgroundColor: AppTokens.of(context).catColor(c).withValues(alpha: 0.15),
+        child: Icon(c.iconData, color: AppTokens.of(context).catColor(c), size: 20),
       ),
       title: Row(
         children: [
@@ -154,7 +155,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> with MonthSelection {
           ? Text('No limit', style: theme.textTheme.bodySmall)
           : Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: BudgetBar(spent: spent, limit: limit, color: c.col),
+              child: BudgetBar(spent: spent, limit: limit, color: AppTokens.of(context).catColor(c)),
             ),
       onTap: () => _edit(s, c.id, c.name, limit, _avg(s, m, c.id)),
     );

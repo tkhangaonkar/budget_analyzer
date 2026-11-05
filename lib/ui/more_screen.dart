@@ -14,6 +14,7 @@ import 'import_flow.dart';
 import 'txn_edit_screen.dart';
 import 'txn_sheet.dart';
 import 'voice_screen.dart';
+import 'theme.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -161,7 +162,7 @@ class MoreScreen extends StatelessWidget {
 
 Future<void> _addCategory(BuildContext context, AppState s) async {
   final ctl = TextEditingController();
-  var color = categoryPalette.first;
+  var color = AppTokens.categoryPalette.first;
   var icon = 'category';
   final ok = await showDialog<bool>(
     context: context,
@@ -182,7 +183,7 @@ Future<void> _addCategory(BuildContext context, AppState s) async {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final col in categoryPalette)
+                  for (final col in AppTokens.categoryPalette)
                     GestureDetector(
                       onTap: () => setS(() => color = col),
                       child: CircleAvatar(
@@ -297,7 +298,7 @@ class TagsPage extends StatelessWidget {
             for (final e in s.userTags.entries)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(s.cat(e.value).iconData, color: s.cat(e.value).col),
+                leading: Icon(s.cat(e.value).iconData, color: AppTokens.of(context).catColor(s.cat(e.value))),
                 title: Text(e.key),
                 subtitle: Text(s.cat(e.value).name),
                 trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => s.setTag(e.key, null)),
@@ -313,7 +314,7 @@ class TagsPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(s.cat(e.key).iconData, size: 18, color: s.cat(e.key).col),
+                    Icon(s.cat(e.key).iconData, size: 18, color: AppTokens.of(context).catColor(s.cat(e.key))),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text.rich(
@@ -359,7 +360,10 @@ class _RulesPage extends StatelessWidget {
               children: [
                 for (final e in s.payeeRules.entries)
                   ListTile(
-                    leading: Icon(s.cat(e.value.category).iconData, color: s.cat(e.value.category).col),
+                    leading: Icon(
+                      s.cat(e.value.category).iconData,
+                      color: AppTokens.of(context).catColor(s.cat(e.value.category)),
+                    ),
                     title: Text(names[e.key] ?? e.key.split(':').last),
                     subtitle: Text(
                       [

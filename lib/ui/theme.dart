@@ -10,6 +10,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../logic/analytics.dart' show inr2, money;
+import '../models/models.dart' show SpendCategory, uncategorized;
 
 /// The element of [list] at [index], or null when [index] is out of range.
 /// Use it for every index that comes from a chart callback (see docs/wiki/grey-screen-in-release.md).
@@ -146,6 +147,63 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   /// Labels on pills and buttons.
   TextStyle get label => TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textHi, letterSpacing: 0.1);
+
+  /// Large thin headline, such as the welcome screen's.
+  TextStyle get display =>
+      TextStyle(fontSize: 34, fontWeight: FontWeight.w300, letterSpacing: -0.6, height: 1.15, color: textHi);
+
+  /// Body text in the secondary colour.
+  TextStyle get body => TextStyle(fontSize: 14, fontWeight: FontWeight.w400, height: 1.4, color: textMid);
+
+  /// The colour of [c] for this background: a built-in category's colour token, or the colour the user
+  /// picked for a custom one, adjusted by [categoryColor]. Uncategorized is a muted text colour.
+  Color catColor(SpendCategory c) => c.id == uncategorized
+      ? textHi.withValues(alpha: isDark ? 0.42 : 0.38)
+      : categoryColor(
+          c.color == SpendCategory.builtinColor ? (builtinCategoryColors[c.id] ?? _fallbackCategoryColor) : c.color,
+        );
+
+  static const _fallbackCategoryColor = 0xFF9E9E9E;
+
+  /// Colours of the built-in categories, by category id (ARGB). They were stored in lib/models/models.dart
+  /// before WP7; built-in categories are never written to the data file, so moving them changes no saved data.
+  static const builtinCategoryColors = <String, int>{
+    'food': 0xFFE8743B,
+    'groceries': 0xFF19A979,
+    'transport': 0xFF5899DA,
+    'fuel': 0xFFBF399E,
+    'shopping': 0xFFED4A7B,
+    'bills': 0xFF945ECF,
+    'rent': 0xFF13A4B4,
+    'health': 0xFFD9534F,
+    'entertainment': 0xFF6C8893,
+    'education': 0xFF2F6497,
+    'emi': 0xFF8C564B,
+    'invest': 0xFF2CA02C,
+    'family': 0xFFF0AB00,
+    'personal': 0xFFDC8EC0,
+    'cash': 0xFF7F7F7F,
+    'charges': 0xFFA05195,
+    'salary': 0xFF19A979,
+    'other': 0xFF9E9E9E,
+    uncategorized: 0xFFBDBDBD,
+  };
+
+  /// Colours offered for a new custom category (ARGB; the pick is stored with the category).
+  static const categoryPalette = <int>[
+    0xFFE8743B,
+    0xFF19A979,
+    0xFF5899DA,
+    0xFFBF399E,
+    0xFFED4A7B,
+    0xFF945ECF,
+    0xFF13A4B4,
+    0xFFD9534F,
+    0xFF6C8893,
+    0xFF2F6497,
+    0xFF8C564B,
+    0xFFF0AB00,
+  ];
 
   /// A category colour adjusted for contrast on this background, keeping its hue.
   Color categoryColor(int argb) {
@@ -527,6 +585,83 @@ class PillButton extends StatelessWidget {
                 child: Text(label, style: t.label, overflow: TextOverflow.ellipsis),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small glass pill around [child], for chips such as the month picker and the account filter.
+class GlassPill extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsets padding;
+  const GlassPill({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Material(
+      color: t.surfaceRaised,
+      shape: StadiumBorder(side: BorderSide(color: t.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: padding,
+          child: IconTheme.merge(
+            data: IconThemeData(color: t.textMid, size: 18),
+            child: DefaultTextStyle.merge(style: t.label, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A round blue gradient button with an icon only, such as the Add button on Payments.
+/// [tooltip] is also its Semantics label.
+class GradientIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final double size;
+  const GradientIconButton({super.key, required this.icon, required this.tooltip, this.onPressed, this.size = 56});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        excludeSemantics: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: t.primaryGradient,
+            boxShadow: [
+              BoxShadow(color: t.primary.withValues(alpha: 0.45), blurRadius: 20, offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: CircleBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.18))),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: SizedBox.square(
+                dimension: size,
+                child: Icon(icon, color: Colors.white, size: size * 0.45),
+              ),
+            ),
           ),
         ),
       ),

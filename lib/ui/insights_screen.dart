@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import '../logic/analytics.dart';
 import 'common.dart';
+import 'theme.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({super.key});
@@ -74,7 +75,7 @@ class _InsightsScreenState extends State<InsightsScreen> with MonthSelection {
                           DataCell(
                             Row(
                               children: [
-                                Icon(s.cat(id).iconData, size: 16, color: s.cat(id).col),
+                                Icon(s.cat(id).iconData, size: 16, color: AppTokens.of(context).catColor(s.cat(id))),
                                 const SizedBox(width: 6),
                                 Text(s.cat(id).name),
                               ],
@@ -108,8 +109,12 @@ class _InsightsScreenState extends State<InsightsScreen> with MonthSelection {
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: CircleAvatar(
-                            backgroundColor: s.cat(r.category).col.withValues(alpha: 0.15),
-                            child: Icon(s.cat(r.category).iconData, color: s.cat(r.category).col, size: 20),
+                            backgroundColor: AppTokens.of(context).catColor(s.cat(r.category)).withValues(alpha: 0.15),
+                            child: Icon(
+                              s.cat(r.category).iconData,
+                              color: AppTokens.of(context).catColor(s.cat(r.category)),
+                              size: 20,
+                            ),
                           ),
                           title: Row(
                             children: [

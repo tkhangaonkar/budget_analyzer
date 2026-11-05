@@ -6,6 +6,7 @@ import '../data/app_state.dart';
 import '../logic/analytics.dart';
 import '../models/models.dart';
 import 'txn_edit_screen.dart';
+import 'theme.dart';
 
 /// Returns category id, or '' when cleared (if [allowClear]).
 Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear = false, String? selected}) {
@@ -28,8 +29,8 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
           for (final cat in s.categories)
             ListTile(
               leading: CircleAvatar(
-                backgroundColor: cat.col.withValues(alpha: 0.15),
-                child: Icon(cat.iconData, color: cat.col, size: 20),
+                backgroundColor: AppTokens.of(context).catColor(cat).withValues(alpha: 0.15),
+                child: Icon(cat.iconData, color: AppTokens.of(context).catColor(cat), size: 20),
               ),
               title: Text(cat.name),
               trailing: selected == cat.id ? const Icon(Icons.check) : null,
@@ -119,7 +120,7 @@ class _TxnSheetState extends State<_TxnSheet> {
               elevation: 0,
               color: theme.colorScheme.surfaceContainerHigh,
               child: ListTile(
-                leading: Icon(c.iconData, color: c.col),
+                leading: Icon(c.iconData, color: AppTokens.of(context).catColor(c)),
                 title: Text(c.name),
                 trailing: const Icon(Icons.edit),
                 onTap: () async {

@@ -4,21 +4,25 @@ import 'package:provider/provider.dart';
 
 import 'data/app_state.dart';
 import 'ui/budgets_screen.dart';
-import 'ui/dashboard_screen.dart';
 import 'ui/add_menu.dart';
+import 'ui/dashboard_screen.dart';
+import 'ui/import_flow.dart';
 import 'ui/insights_screen.dart';
 import 'ui/more_screen.dart';
 import 'ui/theme.dart';
 import 'ui/transactions_screen.dart';
+import 'ui/welcome_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Release builds show a plain grey box when a screen fails to draw.
   // Show what went wrong instead, so it can be reported and fixed.
   ErrorWidget.builder = (details) => ErrorPanel(message: details.exceptionAsString());
   final state = AppState();
-  state.load();
   runApp(ChangeNotifierProvider.value(value: state, child: const BudgetApp()));
+  // LockGate shows a spinner on the glow until this finishes. load() never throws (PLAN.md A1-23); a
+  // damaged file is reported through AppState.loadError, shown as a banner on the Dashboard.
+  await state.load();
 }
 
 class BudgetApp extends StatelessWidget {
@@ -107,23 +111,34 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (!s.loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!s.loaded) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading your data')),
+      );
+    }
     if (!s.appLock || _unlocked) return widget.child;
     if (!_autoAsked) {
       _autoAsked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
     }
+    final t = AppTokens.of(context);
     return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.lock, size: 56),
-            const SizedBox(height: 16),
-            const Text('Budget Analyzer is locked'),
-            const SizedBox(height: 16),
-            FilledButton.icon(onPressed: _auth, icon: const Icon(Icons.fingerprint), label: const Text('Unlock')),
-          ],
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.s6),
+          child: Column(
+            children: [
+              const Spacer(),
+              IconBadge(icon: Icons.lock_outline, color: t.primary, size: 88),
+              const SizedBox(height: AppTokens.s6),
+              Text('Budget Analyzer is locked', style: t.title.copyWith(fontSize: 20)),
+              const SizedBox(height: AppTokens.s2),
+              Text('Unlock with your fingerprint or screen lock.', textAlign: TextAlign.center, style: t.body),
+              const Spacer(),
+              GradientButton(label: 'Unlock', icon: Icons.fingerprint, onPressed: _auth),
+              const SizedBox(height: AppTokens.s4),
+            ],
+          ),
         ),
       ),
     );
@@ -156,8 +171,28 @@ class HomeShellState extends State<HomeShell> {
 
   void go(int i) => setState(() => index = i);
 
+  static const _nav = [
+    PillNavItem(Icons.space_dashboard_outlined, 'Dashboard'),
+    PillNavItem(Icons.receipt_long_outlined, 'Payments'),
+    PillNavItem(Icons.savings_outlined, 'Budgets'),
+    PillNavItem(Icons.lightbulb_outline, 'Insights'),
+    PillNavItem(Icons.more_horiz, 'More'),
+  ];
+
+  /// "Import statement" on the welcome screen: mark the welcome as done, then import with the shell's
+  /// context, which stays mounted when the welcome screen goes away.
+  Future<void> _importFromWelcome() async {
+    await context.read<AppState>().setOnboarded();
+    if (!mounted) return;
+    await importStatement(context);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    if (!s.onboarded && s.txns.isEmpty && s.loadError == null) {
+      return WelcomeScreen(onImport: _importFromWelcome, onSkip: s.setOnboarded);
+    }
     final pages = [
       const DashboardScreen(),
       TransactionsScreen(key: txKey),
@@ -166,41 +201,30 @@ class HomeShellState extends State<HomeShell> {
       const MoreScreen(),
     ];
     return Scaffold(
-      body: IndexedStack(index: index, children: pages),
-      floatingActionButton: index <= 1
-          ? FloatingActionButton.extended(
-              onPressed: () => showAddMenu(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            )
-          : null,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: go,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard),
-            label: 'Dashboard',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Payments',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.savings_outlined),
-            selectedIcon: Icon(Icons.savings),
-            label: 'Budgets',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.lightbulb_outline),
-            selectedIcon: Icon(Icons.lightbulb),
-            label: 'Insights',
-          ),
-          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
-        ],
+      // The pill nav floats over the content. The Dashboard pads its own list; the other screens
+      // (restyled in WP8 to WP10) stop above the nav.
+      extendBody: true,
+      body: Builder(
+        builder: (context) {
+          final navGap = MediaQuery.paddingOf(context).bottom;
+          return IndexedStack(
+            index: index,
+            children: [
+              for (final (i, p) in pages.indexed)
+                i == 0
+                    ? p
+                    : Padding(
+                        padding: EdgeInsets.only(bottom: navGap),
+                        child: MediaQuery.removePadding(context: context, removeBottom: true, child: p),
+                      ),
+            ],
+          );
+        },
       ),
+      floatingActionButton: index == 1
+          ? GradientIconButton(icon: Icons.add, tooltip: 'Add', onPressed: () => showAddMenu(context))
+          : null,
+      bottomNavigationBar: PillNavBar(items: _nav, selectedIndex: index, onSelected: go),
     );
   }
 }

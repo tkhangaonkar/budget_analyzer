@@ -87,6 +87,7 @@ class _Snapshot {
   final Map<String, PayeeRule> rules;
   final Map<String, double> budgets;
   final bool lock;
+  final bool onboarded;
   _Snapshot({
     required this.txns,
     required this.cats,
@@ -94,6 +95,7 @@ class _Snapshot {
     required this.rules,
     required this.budgets,
     required this.lock,
+    required this.onboarded,
   });
 }
 
@@ -105,6 +107,10 @@ class AppState extends ChangeNotifier {
   final Map<String, PayeeRule> payeeRules = {};
   final Map<String, double> budgets = {}; // category id or '__total' -> monthly limit
   bool appLock = false;
+
+  /// The first-run welcome screen was finished or skipped. Saved as `onboarded`; a data file without
+  /// the key comes from a build before the welcome screen, so its owner is not new.
+  bool onboarded = false;
   bool loaded = false;
   bool recoveredFromBackup = false; // the main file was unreadable and the .bak was loaded instead
   String? loadError; // set when saved data could not be read; the UI can show it as a banner
@@ -207,6 +213,7 @@ class AppState extends ChangeNotifier {
     'rules': payeeRules.map((k, v) => MapEntry(k, v.toJson())),
     'budgets': budgets,
     'lock': appLock,
+    'onboarded': onboarded,
   };
 
   /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
@@ -229,6 +236,7 @@ class AppState extends ChangeNotifier {
         },
         budgets: {for (final e in (j['budgets'] as Map? ?? {}).entries) e.key as String: (e.value as num).toDouble()},
         lock: j['lock'] as bool? ?? false,
+        onboarded: j['onboarded'] as bool? ?? true,
       );
     } on FormatException {
       rethrow;
@@ -254,6 +262,7 @@ class AppState extends ChangeNotifier {
       ..clear()
       ..addAll(d.budgets);
     appLock = d.lock;
+    onboarded = d.onboarded;
   }
 
   Future<void>? _saving; // the last queued write; null when idle
@@ -628,6 +637,18 @@ class AppState extends ChangeNotifier {
     customCategories.add(c);
     await save();
     return c;
+  }
+
+  Future<void> setOnboarded() async {
+    onboarded = true;
+    await save();
+  }
+
+  /// Hides the load problem banner for this run (the message is not saved).
+  void dismissLoadError() {
+    loadError = null;
+    recoveredFromBackup = false;
+    notifyListeners();
   }
 
   Future<void> setAppLock(bool v) async {

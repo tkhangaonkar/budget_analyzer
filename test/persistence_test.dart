@@ -243,4 +243,37 @@ void main() {
       });
     }
   });
+
+  group('onboarded (WP7 welcome screen)', () {
+    test('a new install is not onboarded; the flag round-trips through save and load', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.onboarded, isFalse);
+      await s.setOnboarded();
+      final s2 = AppState();
+      await s2.load(file: f);
+      expect(s2.onboarded, isTrue);
+      expect(jsonDecode(f.readAsStringSync()), containsPair('onboarded', true));
+    });
+
+    test('a file from an older build (no key) counts as onboarded', () async {
+      final dir = Directory.systemTemp.createTempSync('persist');
+      final f = File('${dir.path}/budget_data.json');
+      f.writeAsStringSync(jsonEncode({'v': 1, 'txns': <Object>[]}));
+      final s = AppState();
+      await s.load(file: f);
+      expect(s.onboarded, isTrue);
+    });
+
+    test('custom category colours still load and save unchanged', () async {
+      final (s, f) = await _stateWithData();
+      final c = await s.addCategory('Pets', 0xFF945ECF, 'pets');
+      final s2 = AppState();
+      await s2.load(file: f);
+      expect(s2.cat(c.id).color, 0xFF945ECF);
+      expect(s2.cat('food').color, SpendCategory.builtinColor);
+    });
+  });
 }

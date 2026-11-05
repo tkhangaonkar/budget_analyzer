@@ -107,7 +107,8 @@ void main() {
   // A1-18
   testWidgets('voice: a double tap on Save adds one transaction', (tester) async {
     _phone(tester);
-    final s = await _state(tester);
+    // Past the first-run welcome screen, so the empty Dashboard (with its Add pill) shows.
+    final s = await _state(tester, (s) => s.setOnboarded());
     await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add'));
