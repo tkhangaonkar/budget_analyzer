@@ -11,11 +11,18 @@ enum TxnKind {
 class SpendCategory {
   final String id;
   final String name;
+
+  /// ARGB colour a user picked for a custom category (stored in the data file as `color`).
+  /// Built-in categories store [builtinColor]: their colours are theme tokens, looked up by id
+  /// (`AppTokens.catColor` in lib/ui/theme.dart), so this file holds no colours.
   final int color;
   final String icon; // key into [categoryIcons]
   const SpendCategory(this.id, this.name, this.color, this.icon);
+  const SpendCategory.builtin(this.id, this.name, this.icon) : color = builtinColor;
 
-  Color get col => Color(color);
+  /// [color] of a built-in category: "use the theme's colour for this id".
+  static const builtinColor = 0;
+
   IconData get iconData => categoryIcons[icon] ?? Icons.category;
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'color': color, 'icon': icon};
@@ -58,41 +65,26 @@ const categoryIcons = <String, IconData>{
   'build': Icons.build,
 };
 
-const categoryPalette = <int>[
-  0xFFE8743B,
-  0xFF19A979,
-  0xFF5899DA,
-  0xFFBF399E,
-  0xFFED4A7B,
-  0xFF945ECF,
-  0xFF13A4B4,
-  0xFFD9534F,
-  0xFF6C8893,
-  0xFF2F6497,
-  0xFF8C564B,
-  0xFFF0AB00,
-];
-
 final defaultCategories = <SpendCategory>[
-  SpendCategory('food', 'Food & Drinks', 0xFFE8743B, 'restaurant'),
-  SpendCategory('groceries', 'Groceries', 0xFF19A979, 'local_grocery_store'),
-  SpendCategory('transport', 'Transport', 0xFF5899DA, 'directions_bus'),
-  SpendCategory('fuel', 'Fuel', 0xFFBF399E, 'local_gas_station'),
-  SpendCategory('shopping', 'Shopping', 0xFFED4A7B, 'shopping_bag'),
-  SpendCategory('bills', 'Bills & Recharge', 0xFF945ECF, 'receipt_long'),
-  SpendCategory('rent', 'Rent & Home', 0xFF13A4B4, 'home'),
-  SpendCategory('health', 'Health', 0xFFD9534F, 'local_hospital'),
-  SpendCategory('entertainment', 'Entertainment', 0xFF6C8893, 'movie'),
-  SpendCategory('education', 'Education', 0xFF2F6497, 'school'),
-  SpendCategory('emi', 'EMI & Loans', 0xFF8C564B, 'account_balance'),
-  SpendCategory('invest', 'Savings & Investments', 0xFF2CA02C, 'savings'),
-  SpendCategory('family', 'Family & Friends', 0xFFF0AB00, 'people'),
-  SpendCategory('personal', 'Personal Care', 0xFFDC8EC0, 'spa'),
-  SpendCategory('cash', 'Cash Withdrawal', 0xFF7F7F7F, 'atm'),
-  SpendCategory('charges', 'Bank Charges', 0xFFA05195, 'money_off'),
-  SpendCategory('salary', 'Salary / Income', 0xFF19A979, 'payments'),
-  SpendCategory('other', 'Other', 0xFF9E9E9E, 'category'),
-  SpendCategory(uncategorized, 'Uncategorized', 0xFFBDBDBD, 'help_outline'),
+  const SpendCategory.builtin('food', 'Food & Drinks', 'restaurant'),
+  const SpendCategory.builtin('groceries', 'Groceries', 'local_grocery_store'),
+  const SpendCategory.builtin('transport', 'Transport', 'directions_bus'),
+  const SpendCategory.builtin('fuel', 'Fuel', 'local_gas_station'),
+  const SpendCategory.builtin('shopping', 'Shopping', 'shopping_bag'),
+  const SpendCategory.builtin('bills', 'Bills & Recharge', 'receipt_long'),
+  const SpendCategory.builtin('rent', 'Rent & Home', 'home'),
+  const SpendCategory.builtin('health', 'Health', 'local_hospital'),
+  const SpendCategory.builtin('entertainment', 'Entertainment', 'movie'),
+  const SpendCategory.builtin('education', 'Education', 'school'),
+  const SpendCategory.builtin('emi', 'EMI & Loans', 'account_balance'),
+  const SpendCategory.builtin('invest', 'Savings & Investments', 'savings'),
+  const SpendCategory.builtin('family', 'Family & Friends', 'people'),
+  const SpendCategory.builtin('personal', 'Personal Care', 'spa'),
+  const SpendCategory.builtin('cash', 'Cash Withdrawal', 'atm'),
+  const SpendCategory.builtin('charges', 'Bank Charges', 'money_off'),
+  const SpendCategory.builtin('salary', 'Salary / Income', 'payments'),
+  const SpendCategory.builtin('other', 'Other', 'category'),
+  const SpendCategory.builtin(uncategorized, 'Uncategorized', 'help_outline'),
 ];
 
 /// Where a transaction came from.
@@ -184,7 +176,7 @@ class Txn {
     note: j['note'] as String?,
     account: j['acct'] as String,
     category: j['cat'] as String,
-    kind: TxnKind.values.byName(j['kind'] as String),
+    kind: TxnKind.values.asNameMap()[j['kind']] ?? TxnKind.expense, // unknown kind from a newer build
     manual: j['manual'] as bool? ?? false,
     source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
     edited: j['edited'] as bool? ?? false,
@@ -200,5 +192,5 @@ class PayeeRule {
   const PayeeRule(this.category, [this.kind]);
   Map<String, dynamic> toJson() => {'cat': category, 'kind': kind?.name};
   factory PayeeRule.fromJson(Map<String, dynamic> j) =>
-      PayeeRule(j['cat'] as String, j['kind'] == null ? null : TxnKind.values.byName(j['kind'] as String));
+      PayeeRule(j['cat'] as String, TxnKind.values.asNameMap()[j['kind']]); // unknown kind -> no kind
 }

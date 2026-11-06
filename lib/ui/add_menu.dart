@@ -1,47 +1,57 @@
 import 'package:flutter/material.dart';
 
 import 'import_flow.dart';
+import 'theme.dart';
 import 'txn_edit_screen.dart';
 import 'voice_screen.dart';
 
+/// "Add": a glass sheet with three large rows (import a PDF, speak or type, add by hand).
 Future<void> showAddMenu(BuildContext context) async {
-  final choice = await showModalBottomSheet<int>(
+  final choice = await showGlassSheet<int>(
     context: context,
-    showDragHandle: true,
-    builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    builder: (c) {
+      final t = AppTokens.of(c);
+      Widget option(int i, IconData icon, Color color, String title, String subtitle) => Padding(
+        padding: const EdgeInsets.only(bottom: AppTokens.s3),
+        child: GlassCard(
+          padding: EdgeInsets.zero,
+          child: GlassListTile(
+            icon: icon,
+            color: color,
+            badgeSize: 44,
+            title: title,
+            subtitle: subtitle,
+            onTap: () => Navigator.pop(c, i),
+          ),
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.picture_as_pdf)),
-            title: const Text('Import statement PDF'),
-            subtitle: const Text('Bank (SBI…) or UPI app (POP, PhonePe…) statement'),
-            onTap: () => Navigator.pop(c, 0),
+          Padding(
+            padding: const EdgeInsets.only(left: AppTokens.s1, bottom: AppTokens.s4),
+            child: Text('Add payments', style: t.title.copyWith(fontSize: 20)),
           ),
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.mic)),
-            title: const Text('Add by voice'),
-            subtitle: const Text('"Spent 250 on groceries at DMart"'),
-            onTap: () => Navigator.pop(c, 1),
+          option(
+            0,
+            Icons.picture_as_pdf_outlined,
+            t.primary,
+            'Import statement PDF',
+            'Bank (SBI…) or UPI app (POP, PhonePe…) statement',
           ),
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.edit_note)),
-            title: const Text('Add manually'),
-            subtitle: const Text('Cash or anything not in a statement'),
-            onTap: () => Navigator.pop(c, 2),
-          ),
-          const SizedBox(height: 8),
+          option(1, Icons.mic_none, t.accent, 'Add by voice', '"Spent 250 on groceries at DMart"'),
+          option(2, Icons.edit_note, t.success, 'Add manually', 'Cash or anything not in a statement'),
         ],
-      ),
-    ),
+      );
+    },
   );
   if (!context.mounted || choice == null) return;
   switch (choice) {
     case 0:
       await importStatement(context);
     case 1:
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const VoiceScreen()));
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const VoiceScreen()));
     case 2:
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const TxnEditScreen()));
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TxnEditScreen()));
   }
 }

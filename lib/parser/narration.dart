@@ -59,22 +59,43 @@ bool isDefaultNote(String note) {
   return _defaultNotes.any((r) => r.hasMatch(n));
 }
 
-final _upiRe = RegExp(r'UPI\s*/\s*(DR|CR)\s*/\s*(\d+)\s*/([^/]*)/([^/]*)/([^/]*)/?(.*)$', caseSensitive: false);
+final _upiRe = RegExp(r'UPI\s*/\s*(DR|CR)\s*/\s*(\d+)\s*/(.*)$', caseSensitive: false);
+
+// IFSC-style bank code ("YESB", "HDFC", "SBIN").
+final _bankCodeRe = RegExp(r'^[A-Z]{4}$');
 
 // The trailing branch/terminal info SBI appends after the UPI string.
 final _tailRe = RegExp(r'\s*\d{9,}\s*AT\s*\d+.*$', caseSensitive: false);
 
+/// Index of the bank-code segment in `payee/bank/vpa/note`: the first bank-code-looking segment after
+/// the payee, so extra segments after the note ("RENT/OCT1/x") are ignored. The payee may itself contain
+/// "/" ("M/S SHARMA STORES", "RAM/SITA"): when the segment after a candidate is also a bank code, it
+/// cannot be the VPA, so the candidate was part of the payee and the next one is the bank.
+int _bankIndex(List<String> segs) {
+  final n = segs.length;
+  var i = 1;
+  while (i < n && !_bankCodeRe.hasMatch(segs[i])) {
+    i++;
+  }
+  if (i >= n) return 1;
+  while (i + 2 < n && _bankCodeRe.hasMatch(segs[i + 1])) {
+    i++;
+  }
+  return i;
+}
+
 NarrationInfo parseNarration(String narration) {
   final text = narration.replaceAll(RegExp(r'\s+'), ' ').trim();
   final m = _upiRe.firstMatch(text);
-  if (m != null) {
-    var payee = m.group(3)!.trim();
-    final bank = m.group(4)!.trim();
-    final upiId = m.group(5)!.trim();
-    var rest = m.group(6) ?? '';
-    rest = rest.replaceFirst(_tailRe, '').trim();
+  if (m != null && '/'.allMatches(m.group(3)!).length >= 2) {
+    final segs = m.group(3)!.replaceFirst(_tailRe, '').split('/').map((e) => e.trim()).toList();
+    final b = _bankIndex(segs);
+    String seg(int i) => i < segs.length ? segs[i] : '';
+    var payee = segs.sublist(0, b).join('/').trim();
+    final bank = seg(b);
+    final upiId = seg(b + 1);
     // Some banks put more slash-separated segments; the note is the first one.
-    final rawNote = rest.split('/').first.trim();
+    final rawNote = seg(b + 2);
     final note = isDefaultNote(rawNote) ? null : rawNote.toLowerCase();
     if (payee.isEmpty) payee = upiId.isNotEmpty ? upiId : 'UPI';
     return NarrationInfo(
@@ -101,6 +122,10 @@ String titleCase(String s) {
   return s
       .split(RegExp(r'\s+'))
       .where((w) => w.isNotEmpty)
-      .map((w) => w.length <= 2 && w == w.toUpperCase() ? w : w[0].toUpperCase() + w.substring(1).toLowerCase())
+      .map(
+        (w) => (w.length <= 2 || RegExp(r'^[A-Z](/[A-Z])+$').hasMatch(w)) && w == w.toUpperCase()
+            ? w
+            : w[0].toUpperCase() + w.substring(1).toLowerCase(),
+      )
       .join(' ');
 }

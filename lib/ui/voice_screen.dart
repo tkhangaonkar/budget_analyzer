@@ -4,10 +4,10 @@ import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../data/app_state.dart';
-import '../logic/analytics.dart';
 import '../logic/voice_parser.dart';
 import '../models/models.dart';
 import 'txn_edit_screen.dart';
+import 'theme.dart';
 
 class _Msg {
   final bool fromUser;
@@ -136,7 +136,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     setState(() => _msgs.add(_Msg.user(t)));
     _input.clear();
     final s = context.read<AppState>();
-    final drafts = parseSpoken(t, categorizer: s.categorizer);
+    final drafts = parseSpoken(t, now: s.clock(), categorizer: s.categorizer);
     if (drafts.isEmpty) {
       _bot("I couldn't find an amount in that. Try something like \"spent 120 on lunch\".");
       return;
@@ -144,17 +144,25 @@ class _VoiceScreenState extends State<VoiceScreen> {
     _bot(drafts.length == 1 ? 'Got it – check and save:' : 'I found ${drafts.length} transactions:', drafts);
   }
 
+  /// Drafts whose save is in flight, so a double tap adds one transaction (PLAN.md A1-18).
+  final _saving = <VoiceDraft>{};
+
   Future<void> _save(_Msg m, VoiceDraft d) async {
+    if (m.saved.containsKey(d) || !_saving.add(d)) return;
     final s = context.read<AppState>();
-    final t = await s.addManual(
-      date: d.date,
-      amount: d.amount,
-      isDebit: d.isDebit,
-      payee: d.payee,
-      note: d.note,
-      category: d.category,
-    );
-    setState(() => m.saved[d] = t);
+    try {
+      final t = await s.addManual(
+        date: d.date,
+        amount: d.amount,
+        isDebit: d.isDebit,
+        payee: d.payee,
+        note: d.note,
+        category: d.category,
+      );
+      if (mounted) setState(() => m.saved[d] = t);
+    } finally {
+      _saving.remove(d);
+    }
   }
 
   Future<void> _edit(_Msg m, VoiceDraft d) async {
@@ -180,7 +188,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final t = AppTokens.of(context);
+    final s = context.watch<AppState>();
     return Scaffold(
       appBar: AppBar(title: const Text('Add by voice')),
       body: Column(
@@ -188,23 +197,33 @@ class _VoiceScreenState extends State<VoiceScreen> {
           Expanded(
             child: ListView.builder(
               controller: _scroll,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s4, AppTokens.s4),
               itemCount: _msgs.length,
-              itemBuilder: (c, i) => _bubble(_msgs[i], theme),
+              itemBuilder: (c, i) => _message(_msgs[i], s, t),
             ),
           ),
           if (_listening)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text(
-                _partial.isEmpty ? 'Listening…' : _partial,
-                style: theme.textTheme.bodyMedium?.copyWith(fontStyle: FontStyle.italic),
+              padding: const EdgeInsets.fromLTRB(AppTokens.s4, 0, AppTokens.s4, AppTokens.s2),
+              child: GlassPill(
+                child: Row(
+                  children: [
+                    Icon(Icons.graphic_eq, color: t.primary),
+                    const SizedBox(width: AppTokens.s2),
+                    Expanded(
+                      child: Text(
+                        _partial.isEmpty ? 'Listening…' : _partial,
+                        style: t.body.copyWith(fontStyle: FontStyle.italic, color: t.textHi),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s1, AppTokens.s4, AppTokens.s3),
               child: Row(
                 children: [
                   Expanded(
@@ -214,24 +233,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       onSubmitted: _handle,
                       decoration: InputDecoration(
                         hintText: 'e.g. lunch 120 at Punjabi mess',
-                        filled: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(28),
-                          borderSide: BorderSide.none,
+                        suffixIcon: IconButton(
+                          tooltip: 'Send',
+                          icon: Icon(Icons.send_rounded, color: t.primary),
+                          onPressed: () => _handle(_input.text),
                         ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                        suffixIcon: IconButton(icon: const Icon(Icons.send), onPressed: () => _handle(_input.text)),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  FloatingActionButton(
-                    heroTag: 'mic',
-                    onPressed: _toggleMic,
-                    backgroundColor: _listening ? theme.colorScheme.error : theme.colorScheme.primary,
-                    foregroundColor: _listening ? theme.colorScheme.onError : theme.colorScheme.onPrimary,
-                    child: Icon(_listening ? Icons.stop : Icons.mic),
-                  ),
+                  const SizedBox(width: AppTokens.s3),
+                  _MicButton(listening: _listening, onPressed: _toggleMic),
                 ],
               ),
             ),
@@ -241,93 +252,137 @@ class _VoiceScreenState extends State<VoiceScreen> {
     );
   }
 
-  Widget _bubble(_Msg m, ThemeData theme) {
-    final s = context.watch<AppState>();
-    final bubble = Container(
-      constraints: const BoxConstraints(maxWidth: 320),
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: m.fromUser ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(18),
+  Widget _message(_Msg m, AppState s, AppTokens t) {
+    const tail = Radius.circular(6), round = Radius.circular(AppTokens.rMd);
+    if (m.fromUser) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 300),
+          margin: const EdgeInsets.only(top: AppTokens.s2, bottom: AppTokens.s2, left: 48),
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4, vertical: AppTokens.s3),
+          decoration: BoxDecoration(
+            gradient: t.primaryGradient,
+            borderRadius: const BorderRadius.only(
+              topLeft: round,
+              topRight: round,
+              bottomLeft: round,
+              bottomRight: tail,
+            ),
+          ),
+          child: Text(m.text, style: t.body.copyWith(color: Theme.of(context).colorScheme.onPrimary)),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppTokens.s2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IconBadge(icon: Icons.auto_awesome, color: t.primary, size: 30),
+          const SizedBox(width: AppTokens.s2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4, vertical: AppTokens.s3),
+                  decoration: BoxDecoration(
+                    color: t.surfaceRaised,
+                    border: Border.all(color: t.border),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: tail,
+                      topRight: round,
+                      bottomLeft: round,
+                      bottomRight: round,
+                    ),
+                  ),
+                  child: Text(m.text, style: t.body.copyWith(color: t.textHi)),
+                ),
+                for (final d in m.drafts)
+                  if (!m.discarded.contains(d)) _draftCard(m, d, s, t),
+              ],
+            ),
+          ),
+        ],
       ),
-      child: Text(m.text, style: TextStyle(color: m.fromUser ? theme.colorScheme.onPrimary : null)),
-    );
-    if (m.fromUser) return Align(alignment: Alignment.centerRight, child: bubble);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        bubble,
-        for (final d in m.drafts)
-          if (!m.discarded.contains(d)) _draftCard(m, d, s, theme),
-      ],
     );
   }
 
-  Widget _draftCard(_Msg m, VoiceDraft d, AppState s, ThemeData theme) {
+  Widget _draftCard(_Msg m, VoiceDraft d, AppState s, AppTokens t) {
     final saved = m.saved[d];
     final cat = d.category == null ? null : s.cat(d.category!);
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 340),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: theme.colorScheme.outlineVariant),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTokens.s2),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: GlassCard(
+          padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s4, AppTokens.s3, AppTokens.s3),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Icon(cat?.iconData ?? Icons.help_outline, color: cat?.col ?? theme.colorScheme.outline),
-                  const SizedBox(width: 10),
+                  IconBadge(
+                    icon: cat?.iconData ?? Icons.help_outline,
+                    color: cat == null ? t.textLo : t.catColor(cat),
+                    size: 40,
+                  ),
+                  const SizedBox(width: AppTokens.s3),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(d.payee, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(d.payee, style: t.title, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 2),
                         Text(
                           [
                             cat?.name ?? 'Category: automatic',
                             if (d.note != null) '“${d.note}”',
                             DateFormat('d MMM').format(d.date),
                           ].join(' · '),
-                          style: theme.textTheme.bodySmall,
+                          style: t.caption,
                         ),
                       ],
                     ),
                   ),
-                  Text(
-                    '${d.isDebit ? '-' : '+'}${money(d.amount)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: d.isDebit ? null : const Color(0xFF1E9E5A),
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppTokens.s2),
+                  MoneyText(d.amount, credit: !d.isDebit, style: const TextStyle(fontSize: 17)),
+                  const SizedBox(width: AppTokens.s1),
                 ],
               ),
+              const SizedBox(height: AppTokens.s3),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   if (saved == null) ...[
-                    TextButton(onPressed: () => setState(() => m.discarded.add(d)), child: const Text('Discard')),
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: t.textMid),
+                      onPressed: () => setState(() => m.discarded.add(d)),
+                      child: const Text('Discard'),
+                    ),
                     TextButton(onPressed: () => _edit(m, d), child: const Text('Edit')),
-                    FilledButton.tonal(onPressed: () => _save(m, d), child: const Text('Save')),
+                    const SizedBox(width: AppTokens.s2),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: SizedBox(
+                          width: 112,
+                          height: 44,
+                          child: GradientButton(label: 'Save', glow: false, onPressed: () => _save(m, d)),
+                        ),
+                      ),
+                    ),
                   ] else ...[
-                    const Icon(Icons.check_circle, color: Color(0xFF1E9E5A), size: 18),
-                    const SizedBox(width: 4),
-                    const Text('Saved'),
+                    const SizedBox(width: AppTokens.s1),
+                    Icon(Icons.check_circle, color: t.success, size: 20),
+                    const SizedBox(width: AppTokens.s2),
+                    Text('Saved', style: t.label.copyWith(color: t.success)),
                     const Spacer(),
                     TextButton(
                       onPressed: () async {
                         await s.deleteTxn(saved);
-                        setState(() => m.saved.remove(d));
+                        if (mounted) setState(() => m.saved.remove(d));
                       },
                       child: const Text('Undo'),
                     ),
@@ -335,6 +390,64 @@ class _VoiceScreenState extends State<VoiceScreen> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The round gradient mic button. While listening it turns red with a stronger glow and shows a stop icon.
+class _MicButton extends StatelessWidget {
+  final bool listening;
+  final VoidCallback onPressed;
+  const _MicButton({required this.listening, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final on = Theme.of(context).colorScheme.onPrimary;
+    final glow = listening ? t.danger : t.primary;
+    final label = listening ? 'Stop listening' : 'Speak';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        // The InkWell below is excluded, so the tap action is given here (TalkBack, review F1).
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: listening
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [t.danger, Color.lerp(t.danger, t.gradient.last, 0.45) ?? t.danger],
+                  )
+                : t.primaryGradient,
+            border: Border.all(color: on.withValues(alpha: 0.18)),
+            boxShadow: [
+              BoxShadow(
+                color: glow.withValues(alpha: listening ? 0.6 : 0.45),
+                blurRadius: listening ? 28 : 20,
+                spreadRadius: listening ? 4 : 1,
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: SizedBox.square(
+                dimension: 56,
+                child: Icon(listening ? Icons.stop_rounded : Icons.mic, color: on, size: 26),
+              ),
+            ),
           ),
         ),
       ),

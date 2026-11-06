@@ -70,6 +70,8 @@ const merchantKeywords = <String, String>{
   'dhaba': 'food',
   'canteen': 'food',
   'chai': 'food',
+  'chaipoint': 'food',
+  'chaayos': 'food',
   'bigbasket': 'groceries',
   'blinkit': 'groceries',
   'zepto': 'groceries',
@@ -84,6 +86,8 @@ const merchantKeywords = <String, String>{
   'instamart': 'groceries',
   'uber': 'transport',
   'olacabs': 'transport',
+  'olamoney': 'transport',
+  'ola': 'transport',
   'rapido': 'transport',
   'irctc': 'transport',
   'redbus': 'transport',
@@ -109,7 +113,7 @@ const merchantKeywords = <String, String>{
   'airtel': 'bills',
   'jio': 'bills',
   'vodafone': 'bills',
-  'vi ': 'bills',
+  'vi': 'bills',
   'bsnl': 'bills',
   'electricity': 'bills',
   'hescom': 'bills',
@@ -156,6 +160,40 @@ const merchantKeywords = <String, String>{
   'udemy': 'education',
 };
 
+/// Short brand keywords that are distinctive enough to match anywhere ("myjio@sbi", "PVRINOX").
+const _shortBrandsAnywhere = {'jio', 'pvr', 'inox'};
+
+/// Short brand keywords that may start a joined word ("uberindia@axis") but not end one ("tubers").
+/// Not "ola": it starts names ("Olakkal", "Olafsson"); "olacabs" and "olamoney" are listed in full.
+const _shortBrandsPrefix = {'uber'};
+
+/// Keywords of 4 letters or fewer ("vi", "lic", "tea") must be whole words, or "Ravi" is Bills and
+/// "Public" is Investments; a few brands are exempt above. Longer keywords may sit inside a VPA
+/// ("paytm-swiggyinstamart@paytm").
+final _merchantPatterns = [
+  for (final e in merchantKeywords.entries)
+    (
+      RegExp(switch (e.key) {
+        final k when k.length > 4 || _shortBrandsAnywhere.contains(k) => RegExp.escape(k),
+        final k when _shortBrandsPrefix.contains(k) => '(?<![a-z0-9])${RegExp.escape(k)}',
+        final k => '(?<![a-z0-9])${RegExp.escape(k)}(?![a-z0-9])',
+      }),
+      e.value,
+    ),
+];
+
+/// Bank charge words, but not inside "RECHARGE" or "COFFEE".
+final _chargesRe = RegExp(r'(?<!RE)CHARGE|CHRG|\bFEES?\b|GST|SMS ALERT|\bAMC\b|PENAL');
+
+/// A remembered kind, if it fits the direction: debits are expense or transfer,
+/// credits are income, refund or transfer.
+TxnKind? _kindFor(TxnKind? ruleKind, bool isDebit) => switch (ruleKind) {
+  null => null,
+  TxnKind.transfer => TxnKind.transfer,
+  TxnKind.expense => isDebit ? TxnKind.expense : TxnKind.income,
+  TxnKind.income || TxnKind.refund => isDebit ? TxnKind.expense : ruleKind,
+};
+
 class Categorizer {
   final Map<String, String> tags; // note tag -> category id (user + defaults)
   final Map<String, PayeeRule> payeeRules;
@@ -171,16 +209,17 @@ class Categorizer {
     final n4 = n.length > 4 ? n.substring(0, 4) : n;
     if (tags.containsKey(n4)) return tags[n4];
     // user typed a long tag ("grocery") which the bank cut to "groc"
+    // Both sides need 4+ letters, or "pet food" -> fuel ("pet") and "sales" -> salary ("sal").
     for (final e in tags.entries) {
-      if (e.key.length >= 3 && n.length >= 3 && (e.key.startsWith(n) || n.startsWith(e.key))) return e.value;
+      if ((n.length >= 4 && e.key.startsWith(n)) || (e.key.length >= 4 && n.startsWith(e.key))) return e.value;
     }
     return null;
   }
 
   String? categoryForMerchant(String text) {
-    final t = ' ${text.toLowerCase()} ';
-    for (final e in merchantKeywords.entries) {
-      if (t.contains(e.key)) return e.value;
+    final t = text.toLowerCase();
+    for (final (re, cat) in _merchantPatterns) {
+      if (re.hasMatch(t)) return cat;
     }
     return null;
   }
@@ -203,13 +242,12 @@ class Categorizer {
       return (byNote, kind);
     }
     // 2. Remembered payee decision.
-    if (rule != null) {
-      final k = rule.kind ?? kind;
-      return (rule.category, isDebit || k != TxnKind.expense ? k : TxnKind.income);
-    }
+    // The rule's kind applies only when it fits the direction: a "refund" learnt from a friend
+    // paying back must not turn later payments *to* that friend into refunds.
+    if (rule != null) return (rule.category, _kindFor(rule.kind, isDebit) ?? kind);
     // 3. Non-UPI narration keywords.
     if (RegExp(r'ATM|CASH WDL|CSH WDL|ATW|NFS').hasMatch(upper) && isDebit) return ('cash', kind);
-    if (RegExp(r'CHARGE|CHRG|FEE|GST|SMS ALERT|AMC|PENAL').hasMatch(upper) && isDebit) return ('charges', kind);
+    if (_chargesRe.hasMatch(upper) && isDebit) return ('charges', kind);
     if (RegExp(r'INTEREST|INT\.?\s*PD|INT CREDIT|CREDIT INTEREST').hasMatch(upper) && !isDebit) return ('salary', kind);
     if (RegExp(r'SALARY|SAL\b|PAYROLL').hasMatch(upper) && !isDebit) return ('salary', kind);
     if (RegExp(r'\bEMI\b|LOAN|NACH|ACH D').hasMatch(upper) && isDebit) return ('emi', kind);
