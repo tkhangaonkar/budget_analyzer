@@ -14,7 +14,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Files not yet migrated to tokens (rule 1 only). Each work package removes its files:
-/// WP8 transactions_screen.dart; WP9 insights_screen.dart; WP10 voice_screen.dart, more_screen.dart and
+/// WP8 removed transactions_screen.dart (2026-11-05); WP9 insights_screen.dart; WP10 voice_screen.dart, more_screen.dart and
 /// import_flow.dart. WP7 removed dashboard_screen.dart, common.dart and lib/models/models.dart (category
 /// colours moved to `AppTokens.builtinCategoryColors`, read with `AppTokens.catColor`).
 /// The list must end empty.
@@ -22,7 +22,6 @@ const notYetMigrated = {
   'lib/ui/import_flow.dart',
   'lib/ui/insights_screen.dart',
   'lib/ui/more_screen.dart',
-  'lib/ui/transactions_screen.dart',
   'lib/ui/voice_screen.dart',
 };
 

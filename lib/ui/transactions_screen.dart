@@ -22,6 +22,12 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
   String _query = '';
   final _search = TextEditingController();
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   void applyFilter({String? category, bool uncategorizedOnly = false}) {
     setState(() {
       _category = category;
@@ -30,9 +36,21 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
     });
   }
 
+  void _clearFilters() => setState(() {
+    _category = null;
+    _uncatOnly = false;
+    _allMonths = false;
+    _search.clear();
+    _query = '';
+  });
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    final t = AppTokens.of(context);
+    if (s.txns.isEmpty) {
+      return const Scaffold(body: SafeArea(child: EmptyState('No payments yet. Import a statement PDF.')));
+    }
     final m = currentMonth(s);
     var list = s.visibleTxns.where((t) => _allMonths || m.contains(t.date));
     if (_uncatOnly) list = list.where((t) => t.category == uncategorized && t.kind == TxnKind.expense);
@@ -49,108 +67,210 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
     }
     final items = list.toList()..sort((a, b) => b.date.compareTo(a.date));
     final total = items.fold<double>(0, (a, t) => a + t.spend);
-    final df = DateFormat('EEE, d MMM');
 
-    final rows = <Widget>[];
-    DateTime? lastDay;
-    for (final t in items) {
-      final day = DateTime(t.date.year, t.date.month, t.date.day);
-      if (day != lastDay) {
-        rows.add(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text(df.format(day), style: Theme.of(context).textTheme.labelMedium),
-          ),
-        );
-        lastDay = day;
-      }
-      rows.add(TxnTile(t));
+    // One glass card per day, newest first.
+    final days = <(DateTime, List<Txn>)>[];
+    for (final x in items) {
+      final day = DateTime(x.date.year, x.date.month, x.date.day);
+      if (days.isEmpty || days.last.$1 != day) days.add((day, []));
+      days.last.$2.add(x);
     }
+    final cat = _category == null ? null : s.cat(_category!);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Payments'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(56),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: SearchBar(
-              controller: _search,
-              hintText: 'Search payee, note, amount',
-              leading: const Icon(Icons.search),
-              elevation: const WidgetStatePropertyAll(0),
-              trailing: [
-                if (_query.isNotEmpty)
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => setState(() {
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s3, AppTokens.s4, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Payments', style: t.title.copyWith(fontSize: 22)),
+                  const SizedBox(height: AppTokens.s3),
+                  _SearchField(
+                    controller: _search,
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                    onClear: () => setState(() {
                       _search.clear();
                       _query = '';
                     }),
                   ),
-              ],
-              onChanged: (v) => setState(() => _query = v.trim()),
+                  if (!_allMonths) MonthBar(month: m, onChanged: setMonth) else const SizedBox(height: AppTokens.s2),
+                ],
+              ),
             ),
-          ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4),
+              child: Row(
+                children: [
+                  FilterPill(
+                    label: 'All months',
+                    icon: Icons.date_range_outlined,
+                    selected: _allMonths,
+                    onTap: () => setState(() => _allMonths = !_allMonths),
+                  ),
+                  const SizedBox(width: AppTokens.s2),
+                  FilterPill(
+                    label: 'Needs category',
+                    icon: Icons.help_outline,
+                    selected: _uncatOnly,
+                    onTap: () => setState(() {
+                      _uncatOnly = !_uncatOnly;
+                      if (_uncatOnly) _category = null;
+                    }),
+                  ),
+                  const SizedBox(width: AppTokens.s2),
+                  FilterPill(
+                    label: cat?.name ?? 'Category',
+                    icon: cat?.iconData ?? Icons.filter_list,
+                    selected: cat != null,
+                    trailing: const Icon(Icons.expand_more),
+                    onTap: () async {
+                      final c = await pickCategory(context, s, allowClear: true, selected: _category);
+                      if (c != null) setState(() => _category = c.isEmpty ? null : c);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppTokens.s4 + 4, AppTokens.s4, AppTokens.s4 + 4, AppTokens.s1),
+              child: Row(
+                children: [
+                  Text(
+                    '${items.length} ${items.length == 1 ? 'payment' : 'payments'}',
+                    style: t.caption.copyWith(color: t.textMid),
+                  ),
+                  const Spacer(),
+                  Text('Net spend ', style: t.caption.copyWith(color: t.textMid)),
+                  Text(money(total), style: t.amount.copyWith(fontSize: 13)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: items.isEmpty
+                  ? _NoMatches(onClear: _clearFilters)
+                  : ListView.builder(
+                      // Room for the Add button that floats over the end of the list.
+                      padding: const EdgeInsets.fromLTRB(AppTokens.s4, 0, AppTokens.s4, 88),
+                      itemCount: days.length,
+                      itemBuilder: (context, i) => _DayGroup(day: days[i].$1, txns: days[i].$2),
+                    ),
+            ),
+          ],
         ),
       ),
-      body: s.txns.isEmpty
-          ? const EmptyState('No payments yet. Import a statement PDF.')
-          : Column(
-              children: [
-                if (!_allMonths)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: MonthBar(month: m, onChanged: setMonth),
-                  ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text('All months'),
-                        selected: _allMonths,
-                        onSelected: (v) => setState(() => _allMonths = v),
-                      ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        label: const Text('Needs category'),
-                        selected: _uncatOnly,
-                        onSelected: (v) => setState(() {
-                          _uncatOnly = v;
-                          if (v) _category = null;
-                        }),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: Icon(_category == null ? Icons.filter_list : s.cat(_category!).iconData, size: 18),
-                        label: Text(_category == null ? 'Category' : s.cat(_category!).name),
-                        onPressed: () async {
-                          final c = await pickCategory(context, s, allowClear: true);
-                          if (c != null) setState(() => _category = c.isEmpty ? null : c);
-                        },
-                      ),
-                    ],
-                  ),
+    );
+  }
+}
+
+/// The glass search pill at the top of Payments.
+class _SearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+  const _SearchField({required this.controller, required this.onChanged, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final pill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTokens.rPill),
+      borderSide: BorderSide(color: t.border),
+    );
+    return ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, v, _) => TextField(
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        style: t.body.copyWith(color: t.textHi, height: 1.2),
+        decoration: InputDecoration(
+          hintText: 'Search payee, note, amount',
+          prefixIcon: Icon(Icons.search, color: t.textMid),
+          suffixIcon: v.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: Icon(Icons.close, color: t.textMid),
+                  onPressed: onClear,
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Row(
-                    children: [
-                      Text('${items.length} payments', style: Theme.of(context).textTheme.bodySmall),
-                      const Spacer(),
-                      Text('Net spend ${money(total)}', style: Theme.of(context).textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: items.isEmpty
-                      ? const Center(child: Text('Nothing matches these filters 🎉'))
-                      : ListView(padding: const EdgeInsets.only(bottom: 96), children: rows),
-                ),
-              ],
-            ),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+          border: pill,
+          enabledBorder: pill,
+          focusedBorder: pill.copyWith(borderSide: BorderSide(color: t.primary, width: 1.5)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when no payment matches the search and filters.
+class _NoMatches extends StatelessWidget {
+  final VoidCallback onClear;
+  const _NoMatches({required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppTokens.s6, 48, AppTokens.s6, 88),
+      child: Column(
+        children: [
+          IconBadge(icon: Icons.search_off, color: t.primary, size: 64),
+          const SizedBox(height: AppTokens.s4),
+          Text('Nothing matches these filters', style: t.title),
+          const SizedBox(height: AppTokens.s1),
+          Text('Try another month or search.', style: t.body),
+          const SizedBox(height: AppTokens.s4),
+          PillButton(icon: Icons.filter_alt_off_outlined, label: 'Clear filters', onPressed: onClear),
+        ],
+      ),
+    );
+  }
+}
+
+/// A day's payments: a quiet date header with the day's net spend, then the rows in a glass card.
+class _DayGroup extends StatelessWidget {
+  final DateTime day;
+  final List<Txn> txns;
+  const _DayGroup({required this.day, required this.txns});
+
+  static String label(DateTime day, DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    if (day == today) return 'Today';
+    if (day == DateTime(now.year, now.month, now.day - 1)) return 'Yesterday';
+    return DateFormat(day.year == now.year ? 'EEE, d MMM' : 'EEE, d MMM yyyy').format(day);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final spend = txns.fold<double>(0, (a, x) => a + x.spend);
+    final header = t.caption.copyWith(letterSpacing: 0.3);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, AppTokens.s4, 4, AppTokens.s2),
+          child: Row(
+            children: [
+              Semantics(header: true, child: Text(label(day, DateTime.now()), style: header)),
+              const Spacer(),
+              if (spend != 0) Text(money(spend), style: header.copyWith(fontFeatures: t.amount.fontFeatures)),
+            ],
+          ),
+        ),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(children: [for (final x in txns) TxnTile(x)]),
+        ),
+      ],
     );
   }
 }
@@ -161,31 +281,27 @@ class TxnTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.read<AppState>();
+    final tk = AppTokens.of(context);
     final c = s.cat(t.category);
-    final theme = Theme.of(context);
-    final color = switch (t.kind) {
-      TxnKind.expense => theme.colorScheme.onSurface,
-      TxnKind.income => const Color(0xFF1E9E5A),
-      TxnKind.refund => const Color(0xFF1E9E5A),
-      TxnKind.transfer => theme.colorScheme.outline,
-    };
     final subtitle = [
       c.name,
       if (t.note != null) '“${t.note}”',
       if (t.kind == TxnKind.transfer) 'own transfer',
       if (t.kind == TxnKind.refund) 'refund',
     ].join(' · ');
+    final amountStyle = tk.amount.copyWith(fontSize: 14);
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: AppTokens.of(context).catColor(c).withValues(alpha: 0.15),
-        child: Icon(c.iconData, color: AppTokens.of(context).catColor(c), size: 20),
-      ),
-      title: Text(t.payee, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Text(
-        '${t.isDebit ? '-' : '+'}${money(t.amount)}',
-        style: TextStyle(fontWeight: FontWeight.w600, color: color),
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      minVerticalPadding: 6,
+      visualDensity: const VisualDensity(vertical: -2),
+      horizontalTitleGap: AppTokens.s3,
+      leading: IconBadge(icon: c.iconData, color: tk.catColor(c)),
+      title: Text(t.payee, maxLines: 1, overflow: TextOverflow.ellipsis, style: tk.title.copyWith(fontSize: 14)),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: tk.caption),
+      // Own transfers are not spending or income, so their amount is muted.
+      trailing: t.kind == TxnKind.transfer
+          ? Text('${t.isDebit ? '-' : '+'}${money(t.amount)}', style: amountStyle.copyWith(color: tk.textLo))
+          : MoneyText(t.amount, credit: !t.isDebit, style: amountStyle),
       onTap: () => showTxnSheet(context, t),
     );
   }

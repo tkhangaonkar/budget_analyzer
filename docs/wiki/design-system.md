@@ -112,5 +112,49 @@ Implementation in tkhangaonkar/budget_analyzer@0b13083 on branch `wp7`. As of th
   320x568 with 1.5. `GradientButton` labels now ellipsize. Tests: `test/analytics_helpers_test.dart`,
   `test/dashboard_test.dart`.
 
+## WP8: Payments, payment sheet and add/edit (2026-11-05)
+
+Implementation in tkhangaonkar/budget_analyzer@a6f32d2 on branch `wp8`. As of that commit:
+
+- Payments (`transactions_screen.dart`): title, glass search pill (a themed `TextField`), `MonthBar`, then
+  `FilterPill`s for All months, Needs category and the category picker. Payments are grouped by day: a quiet
+  `caption` header ("Today", "Yesterday", or "Wed, 7 Oct") with the day's net spend, then one `GlassCard` per
+  day. `TxnTile` stays a `ListTile` with an `IconBadge`, grey subtitle and `MoneyText` (own transfers muted).
+  "Nothing matches these filters" has a Clear filters pill (the old 🎉 is gone: Roboto has no emoji glyph).
+- Day headers are not sticky, a deviation from PLAN.md B2: a pinned header needs an opaque band, which shows
+  as a hard edge over the glow. The screen keeps the shell's stop-above-the-nav wrapper (main.dart unchanged)
+  and pads the list for the Add button.
+- Sheet (`txn_sheet.dart`): centred badge, payee, thin 40px amount with dimmed paise, "Paid · date · account",
+  glass info pills, category and "Remember for <payee>" in one glass card, Counts as pills, statement details
+  in a glass `ExpansionTile`, Auto-categorize in mid grey and Delete in danger red (the confirm button is red
+  too). `pickCategory` (also used by More) is a 4-column grid of icon badges with a ring and tick on the
+  selected one; "All categories" when clearing is allowed.
+- Add/edit (`txn_edit_screen.dart`): Money spent/received pills, a centred `heroAmount` input whose paise are
+  dimmed by a custom `TextEditingController.buildTextSpan`, validated through a `FormField` with the error
+  centred below. Paid to and Note have caption labels above glass fields; date, category, counts as and paid
+  with are badge rows in a `GlassCard`. Save is a `GradientButton` pinned at the bottom (the app bar Save is
+  gone). `DropdownButton` does not inherit the default text style, so it starts from `textTheme.labelLarge`:
+  without that the test renderer drew boxes.
+- New in `theme.dart` (appended at the end): `FilterPill` (glass pill, blue tint and border when selected,
+  Semantics `selected`).
+- `transactions_screen.dart` left the `notYetMigrated` list. Tests: `test/payments_test.dart` (day labels,
+  filters and Clear filters, category grid filter and clear, Remember applies to all payments to the payee,
+  Delete confirm, add-screen validation and save); `ui_fixes_test.dart` now finds `FilterPill` and `TextField`.
+- Screenshots: `docs/screenshots/payments_dark.png`, `payments_light.png`, `sheet_dark.png`, `edit_dark.png`
+  from `SHOTS=1 flutter test --update-goldens test/ui_smoke_test.dart --plain-name 'payments, sheet'`.
+  On 2026-11-05 the first renders showed the sheet header left-aligned, the amount's rupee sign pinned to the
+  far left and floating labels cutting the pill border; all three were fixed before the commit.
+
+## WP8 review fixes (2026-11-06)
+
+On 2026-11-06 an independent review of `wp8` asked for two fixes, made in the commit that adds this note:
+
+- The `pickCategory` grid used a fixed `childAspectRatio`, so two-line names such as "Savings & Investments"
+  overflowed their cells (8.7px at 360x640 with text scale 1.0, 25px at 1.5). Cells now have a
+  `mainAxisExtent` of 82 plus two label lines scaled by `MediaQuery.textScalerOf`.
+  `test/payments_test.dart` scrolls the whole grid at 360x640 and 412x915 with text scales 1.0, 1.5 and 2.0.
+- The edit screen's date picker had `firstDate` 2015, which fails an assert for a payment dated earlier. It
+  now starts at the payment's date when that is before 2015 (tested with a 2012 payment).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

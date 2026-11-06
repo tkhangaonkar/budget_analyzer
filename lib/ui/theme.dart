@@ -1019,3 +1019,54 @@ class ErrorPanel extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// WP8 (Payments, txn sheet, edit screen): shared widgets added on 2026-11-05.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A glass filter pill that can be on or off, such as "Needs category" on Payments. Selected pills take a
+/// blue tint and a blue border. [trailing] (for example an expand icon) marks a pill that opens a picker.
+/// Semantics report it as a button with its selected state.
+class FilterPill extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final Widget? trailing;
+  final bool selected;
+  final VoidCallback? onTap;
+  const FilterPill({super.key, required this.label, this.icon, this.trailing, this.selected = false, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final fg = selected ? t.textHi : t.textMid;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? t.primary.withValues(alpha: t.isDark ? 0.22 : 0.14) : t.surfaceRaised,
+        shape: StadiumBorder(side: BorderSide(color: selected ? t.primary.withValues(alpha: 0.6) : t.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(icon == null ? 14 : 10, 8, trailing == null ? 14 : 8, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 16, color: selected ? t.primary : fg), const SizedBox(width: 6)],
+                Text(label, style: t.label.copyWith(fontSize: 13, color: fg)),
+                if (trailing != null) ...[
+                  const SizedBox(width: 2),
+                  IconTheme.merge(
+                    data: IconThemeData(size: 18, color: fg),
+                    child: trailing!,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
