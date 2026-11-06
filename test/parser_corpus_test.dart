@@ -168,9 +168,53 @@ const rowSets = <R>[
     debits: [20, 0, 80],
     credits: [0, 1000, 0],
   ),
+  // 2026-11-06: POP UPI exports whose date "/" decodes to U+0000 and time ":" to U+2236
+  R(
+    'dates with a U+0000 separator and a U+2236 time colon',
+    [
+      ['05\u000011\u00002026', '18\u223634 Paid to CHAI POINT', '₹15.00', 'SUCCESS'],
+      ['05\u000011\u00002026', '12\u223629 Paid to ASHA HOUSING room rent', '₹6,300.00', 'SUCCESS'],
+      ['04\u000011\u00002026', '20\u223615 Paid to SUNRISE TIFFIN', '₹45.00', 'FAILED'],
+    ],
+    debits: [15, 6300],
+    failed: 1,
+  ),
+];
+
+/// Single date tokens and what [parseDate] must give (`null`: not a date).
+const dates = <(String, String?)>[
+  ('05/11/2026', '2026-11-05'),
+  ('5-Oct-2026', '2026-10-05'),
+  ('2026-11-05', '2026-11-05'),
+  ('05 Oct 2026', '2026-10-05'),
+  // 2026-11-06: the separator glyph decodes to some other code point
+  ('05\u000011\u00002026', '2026-11-05'),
+  ('05\u221511\u22152026', '2026-11-05'), // DIVISION SLASH
+  ('05\u204411\u20442026', '2026-11-05'), // FRACTION SLASH
+  ('05\uFFFD11\uFFFD2026', '2026-11-05'), // replacement character
+  ('2026\u000011\u000005', '2026-11-05'),
+  // must stay non-dates: times, amounts, VPAs, mixed odd separators
+  ('12:05:26', null),
+  ('12\u223605\u223626', null),
+  ('15.00', null),
+  ('1,312.00', null),
+  ('₹05\u000011\u00002026', null),
+  ('05\u000011\u22152026', null),
+  ('05@11@2026', null),
+  ('05+11+2026', null),
+  ('05 11 2026', null),
+  ('05\u000011\u000026', null),
 ];
 
 void main() {
+  group('dates', () {
+    for (final (text, iso) in dates) {
+      test(text.replaceAll('\u0000', r'\u0000'), () {
+        final d = parseDate(text);
+        expect(d?.toIso8601String().substring(0, 10), iso);
+      });
+    }
+  });
   group('narrations', () {
     for (final n in narrations) {
       test(n.text, () {
