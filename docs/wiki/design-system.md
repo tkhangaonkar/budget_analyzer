@@ -283,5 +283,21 @@ tkhangaonkar/budget_analyzer@4d025a6 (branch `fix-import-balance`):
 - Tests: `test/balance_card_test.dart`, including 360x640 and 412x915, dark and light, text x1.5 with the real
   Roboto font; `BALANCE_SHOTS=<dir> flutter test --update-goldens test/balance_card_test.dart` writes the renders.
 
+## Categories page (2026-11-06)
+
+As of tkhangaonkar/budget_analyzer@898b470 (branch `fix-lock-categories`):
+
+- More → Organise → "Categories" (replacing "Add a category") opens `CategoriesPage`
+  (`lib/ui/categories_screen.dart`): "Your categories" and "Built-in" `GlassSection`s with `IconBadge` rows,
+  payment counts, "hidden from pickers" and "was <default name>". An add button opens the same sheet.
+- `CategoryEditor` (glass sheet): name; for custom categories the `categoryPalette` colours and the icon grid,
+  plus a red "Delete category"; for built-in ones a "Show in pickers" switch (not for Other) and "Use <default>".
+  Uncategorized does not open. `DeleteCategorySheet` lists what moves and a "Move to" row that opens
+  `pickCategory` (which gained `exclude` and `includeHidden`).
+- Renders on 2026-11-06 (`SHOTS=1 flutter test --update-goldens test/categories_test.dart`, written to
+  `test/shots/`) at 412x915 dark and light and 360x640 with 1.5x text. The first render showed boxes for the
+  red `FilledButton` label (the button theme's text style has no font family, a test-renderer artifact also
+  noted for the WP8 dropdown) and an ellipsized switch subtitle at 1.5x; both were fixed before the commit.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
