@@ -67,5 +67,19 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
   test passes `themeMode`. Tests: the `theme` group in `test/persistence_test.dart` and
   `test/more_voice_import_test.dart`.
 
+## Category overrides (2026-11-06)
+
+- On 2026-11-06 the owner reported they could not edit or delete a category. As of
+  tkhangaonkar/budget_analyzer@898b470 (branch `fix-lock-categories`) the data file and backups gained
+  `catNames` (built-in category id -> the owner's name) and `hiddenCats` (built-in ids hidden from pickers).
+  Built-in categories themselves are still never saved. A file without the keys, or with values of the wrong
+  type, unknown ids, Other/Uncategorized in `hiddenCats` or Uncategorized in `catNames`, loads without error and
+  skips those entries. The acceptance rule (int `v`, list `txns`) is unchanged; a foreign file with these keys
+  is still rejected.
+- Deleting a custom category (`AppState.deleteCategory`) moves its payments, payee rules, user tags and budget
+  to the chosen category (Other by default). A budget is added to the target's; with Uncategorized as the
+  target it is dropped. Tests: `test/categories_test.dart`. The UI is described in
+  [design-system.md](design-system.md).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

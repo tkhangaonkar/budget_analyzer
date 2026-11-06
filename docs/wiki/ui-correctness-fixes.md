@@ -16,5 +16,27 @@ tkhangaonkar/budget_analyzer@f54f475 on branch `wp-lane-c` (2026-11-05). Every f
 - A1-20 ("Infinity×"): with no weekday spend the insight reads "All your spending was on weekends".
 - A1-21 (search case): notes are lowercased before matching the lowercased query, in `transactions_screen.dart`.
 
+## App lock asked twice after a fingerprint (2026-11-06)
+
+On 2026-11-06 the owner reported from v1.0.5 on Android that, sometimes, after a fingerprint the prompt
+"Authentication required" (local_auth's default Android title) came back and the app stayed locked. Fixed in
+tkhangaonkar/budget_analyzer@47d0839 on branch `fix-lock-categories`. Two causes, as of v1.0.5
+(tkhangaonkar/budget_analyzer@a8c00e8):
+
+- `LockGate` called `authenticate(persistAcrossBackgrounding: true)`. In local_auth_android 2.3.0
+  (`AuthenticationHelper.kt`), that option adds a lifecycle observer that starts a new `BiometricPrompt` on every
+  activity resume: the replayed resume when the observer is added to a resumed activity, and the resume after the
+  prompt itself pauses the activity. The second prompt cancels or outlives the first, and its success is dropped
+  because the call has already returned (`authInProgress` is cleared). As of 47d0839 the option is false and
+  `sensitiveTransaction` is false.
+- `LockGate` set its pause time on every `paused` and never cleared it. After one stay of over 2 minutes in the
+  background, every later `resumed` (including the one after the prompt closes) re-locked and opened the prompt
+  again. As of 47d0839 the time is recorded only while unlocked and not prompting, and cleared on every resume.
+- Also as of 47d0839: errors from the prompt keep the app locked with the Unlock button; a phone with no screen
+  lock (`noCredentialsSet`) unlocks, as an unsupported device already did. `LockGate(now:)` takes a fake clock.
+- Tests: `test/lock_gate_test.dart` drives a fake prompt with the inactive/hidden/paused/resumed changes Android
+  sends around a BiometricPrompt, delayed successes, cancel, errors and the 2-minute rule. The re-lock test fails
+  on the v1.0.5 logic.
+
 Related: [grey-screen-in-release.md](grey-screen-in-release.md), [design-system.md](design-system.md),
 [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).
