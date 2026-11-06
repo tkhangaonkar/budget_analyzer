@@ -5,6 +5,7 @@ import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/main.dart';
 import 'package:budget_analyzer/models/models.dart';
 import 'package:budget_analyzer/ui/theme.dart';
+import 'package:budget_analyzer/ui/txn_sheet.dart';
 import 'package:budget_analyzer/ui/txn_edit_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,5 +172,70 @@ void main() {
     expect(t.payee, 'Auto');
     expect(t.isDebit, isTrue);
     expect(t.source, TxnSource.manual);
+  });
+
+  // Review of wp8 (2026-11-06): two-line names overflowed the fixed-ratio grid cells at larger text sizes.
+  for (final size in const [Size(360, 640), Size(412, 915)]) {
+    for (final scale in const [1.0, 1.5, 2.0]) {
+      testWidgets('category grid does not overflow at ${size.width.toInt()}x${size.height.toInt()}, text x$scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final s = await _state(tester);
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: s,
+            child: MaterialApp(
+              theme: buildTheme(Brightness.dark),
+              builder: (c, child) => MediaQuery(
+                data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Builder(
+                builder: (c) => Scaffold(
+                  body: Center(
+                    child: TextButton(onPressed: () => pickCategory(c, s, allowClear: true), child: const Text('open')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // Scroll through the whole grid so every cell is laid out.
+        for (var i = 0; i < 12; i++) {
+          await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        expect(find.text('Savings & Investments'), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('edit screen: the date picker opens for a payment dated before 2015', (tester) async {
+    _phone(tester);
+    late Txn old;
+    final s = await _state(tester, (s) async {
+      old = await s.addManual(date: DateTime(2012, 3, 4), amount: 50, isDebit: true, payee: 'Old Shop');
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: s,
+        child: MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: TxnEditScreen(txn: old),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(DatePickerDialog), findsOneWidget);
   });
 }

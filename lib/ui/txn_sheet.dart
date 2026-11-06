@@ -21,6 +21,9 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
       maxChildSize: 0.92,
       builder: (c, sc) {
         final t = AppTokens.of(c);
+        // Cell height: padding, badge and gap (82) plus two label lines at the current text scale, so long
+        // names never overflow at large text sizes.
+        final line = MediaQuery.textScalerOf(c).scale(_CategoryCell.labelSize) * _CategoryCell.labelHeight;
         return CustomScrollView(
           controller: sc,
           slivers: [
@@ -30,10 +33,12 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(AppTokens.s3, 0, AppTokens.s3, AppTokens.s6),
-              sliver: SliverGrid.count(
-                crossAxisCount: 4,
-                childAspectRatio: 0.9,
-                children: [
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisExtent: 82 + 2 * line + AppTokens.s2,
+                ),
+                delegate: SliverChildListDelegate([
                   if (allowClear)
                     _CategoryCell(
                       icon: Icons.clear_all,
@@ -50,7 +55,7 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
                       selected: selected == cat.id,
                       onTap: () => Navigator.pop(c, cat.id),
                     ),
-                ],
+                ]),
               ),
             ),
           ],
@@ -61,6 +66,7 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
 }
 
 class _CategoryCell extends StatelessWidget {
+  static const labelSize = 12.0, labelHeight = 1.2;
   final IconData icon;
   final Color color;
   final String name;
@@ -118,7 +124,11 @@ class _CategoryCell extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: t.caption.copyWith(color: selected ? t.textHi : t.textMid, height: 1.2),
+                style: t.caption.copyWith(
+                  color: selected ? t.textHi : t.textMid,
+                  fontSize: labelSize,
+                  height: labelHeight,
+                ),
               ),
             ],
           ),

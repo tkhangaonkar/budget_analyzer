@@ -136,5 +136,16 @@ Implementation in tkhangaonkar/budget_analyzer@a6f32d2 on branch `wp8`. As of th
   On 2026-11-05 the first renders showed the sheet header left-aligned, the amount's rupee sign pinned to the
   far left and floating labels cutting the pill border; all three were fixed before the commit.
 
+## WP8 review fixes (2026-11-06)
+
+On 2026-11-06 an independent review of `wp8` asked for two fixes, made in the commit that adds this note:
+
+- The `pickCategory` grid used a fixed `childAspectRatio`, so two-line names such as "Savings & Investments"
+  overflowed their cells (8.7px at 360x640 with text scale 1.0, 25px at 1.5). Cells now have a
+  `mainAxisExtent` of 82 plus two label lines scaled by `MediaQuery.textScalerOf`.
+  `test/payments_test.dart` scrolls the whole grid at 360x640 and 412x915 with text scales 1.0, 1.5 and 2.0.
+- The edit screen's date picker had `firstDate` 2015, which fails an assert for a payment dated earlier. It
+  now starts at the payment's date when that is before 2015 (tested with a 2012 payment).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

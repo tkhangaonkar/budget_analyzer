@@ -105,7 +105,8 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     final d = await showDatePicker(
       context: context,
       initialDate: _date,
-      firstDate: DateTime(2015),
+      // Older payments (imported or entered before 2015) must stay inside the picker's range.
+      firstDate: _date.isBefore(DateTime(2015)) ? DateTime(_date.year, _date.month, _date.day) : DateTime(2015),
       lastDate: DateTime.now().add(const Duration(days: 1)),
     );
     if (d != null) setState(() => _date = d);
