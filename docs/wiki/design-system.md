@@ -216,5 +216,23 @@ Implementation in tkhangaonkar/budget_analyzer@5e1109b on branch `wp10`. As of t
   `SHOTS=1 flutter test --update-goldens test/more_voice_import_test.dart` (also writes import summary and add
   menu renders in both themes to `test/shots/`).
 
+## WP10 review fixes (2026-11-06)
+
+On 2026-11-06 an independent review of `wp10` approved it after fixes. After merging `origin/ui-redesign`
+(WP8, WP9; the `notYetMigrated` list is now empty), the fixes landed in
+tkhangaonkar/budget_analyzer@f3cd273 on `wp10`. Each has a test in `test/more_voice_import_test.dart`:
+
+- **First import from the empty Dashboard showed no summary (since WP7).** The empty Dashboard is replaced
+  as soon as the import adds payments, so `importStatement` returned on `!context.mounted`. It now captures
+  `HomeShellState` before importing, shows the summary sheet from the shell's context when the caller is
+  gone, and "Categorize now" opens the filtered Payments through the shell.
+- **The mic button had no tap action for TalkBack**: `Semantics(excludeSemantics: true)` hid the InkWell's
+  action; the `Semantics` now passes `onTap`.
+- **More did not show "What was read from the last PDF" until another rebuild**: the import now calls
+  `AppState.setImportDebug`, which notifies listeners.
+- **Hard dark lips under user bubbles and draft Save buttons** in the render: user bubbles have no shadow;
+  `GradientButton` gained `glow` (default true), off for the small Save; the mic glow is centred (no offset).
+- `ImportDebugScreen` builds lines lazily with `ListView.builder` (a 5000-line test builds under 300 rows).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
