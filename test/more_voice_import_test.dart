@@ -12,6 +12,7 @@ import 'package:budget_analyzer/parser/statement_parser.dart';
 import 'package:budget_analyzer/ui/import_flow.dart';
 import 'package:budget_analyzer/ui/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -74,6 +75,108 @@ Future<void> _say(WidgetTester tester, String text) async {
 Brightness _brightness(WidgetTester tester) => Theme.of(tester.element(find.byType(HomeShell))).brightness;
 
 void main() {
+  // Review F2: the empty Dashboard goes away once the first import adds payments; the summary must still show.
+  testWidgets('first import from the empty Dashboard shows the summary and Categorize now works', (tester) async {
+    _phone(tester);
+    final (s, _) = await _state(tester);
+    final bytes = File('test/fixtures/sbi_sample.pdf').readAsBytesSync();
+    final old = pickStatementPdf;
+    pickStatementPdf = () async => Uint8List.fromList(bytes);
+    addTearDown(() => pickStatementPdf = old);
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
+    await tester.pumpAndSettle();
+    expect(find.text('No payments yet'), findsOneWidget);
+    await tester.tap(find.text('Import'));
+    await _waitFor(tester, () => find.text('Categorize now').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(s.txns, isNotEmpty);
+    expect(find.text('Categorize now'), findsOneWidget);
+    await tester.tap(find.text('Categorize now'));
+    await tester.pumpAndSettle();
+    expect(tester.state<HomeShellState>(find.byType(HomeShell)).index, 1);
+    expect(tester.widget<FilterPill>(find.widgetWithText(FilterPill, 'Needs category')).selected, isTrue);
+  });
+
+  // Review F3: More shows "What was read from the last PDF" as soon as an import has read one.
+  test('setting the last import debug lines notifies listeners', () {
+    final s = AppState();
+    var n = 0;
+    s.addListener(() => n++);
+    s.setImportDebug(const ['page 1', 'x']);
+    expect(n, 1);
+    expect(s.lastImportDebug, ['page 1', 'x']);
+  });
+
+  // Review item 5: a long PDF must not build thousands of rows at once.
+  testWidgets('ImportDebugScreen builds its lines lazily and still copies them all', (tester) async {
+    _phone(tester);
+    final lines = [for (var i = 0; i < 5000; i++) 'p1 10/$i: line $i'];
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: ImportDebugScreen(lines: lines),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('p1 10/0: line 0'), findsOneWidget);
+    expect(find.text('p1 10/4999: line 4999'), findsNothing);
+    expect(find.textContaining(': line ').evaluate().length, lessThan(300));
+    await tester.tap(find.byTooltip('Copy'));
+    await tester.pump();
+    expect(copied?.split('\n'), hasLength(5000));
+
+    // A short list draws both rounded ends of the card.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: const ImportDebugScreen(lines: ['a', 'b', 'c']),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('c'), findsOneWidget);
+  });
+
+  testWidgets('GradientButton(glow: false) draws no shadow', (tester) async {
+    Iterable<BoxShadow> shadows() => tester
+        .widgetList<DecoratedBox>(find.descendant(of: find.byType(GradientButton), matching: find.byType(DecoratedBox)))
+        .map((d) => d.decoration)
+        .whereType<BoxDecoration>()
+        .expand((d) => d.boxShadow ?? const <BoxShadow>[]);
+    for (final glow in [true, false]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: Scaffold(
+            body: GradientButton(label: 'Save', glow: glow, onPressed: () {}),
+          ),
+        ),
+      );
+      expect(shadows(), glow ? isNotEmpty : isEmpty);
+    }
+  });
+
+  // Review F1: TalkBack must be able to start voice input.
+  testWidgets('the mic button exposes a tap action to accessibility services', (tester) async {
+    _phone(tester);
+    final handle = tester.ensureSemantics();
+    final (s, _) = await _state(tester);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
+    await tester.pumpAndSettle();
+    await _openVoice(tester);
+    final node = tester.getSemantics(find.bySemanticsLabel(RegExp('Speak')));
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    expect(node.label, contains('Speak'));
+    handle.dispose();
+  });
+
   testWidgets('More: Appearance switches the theme and saves it', (tester) async {
     _phone(tester);
     final (s, f) = await _state(tester);

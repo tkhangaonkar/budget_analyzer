@@ -668,6 +668,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Records what the reader saw in the last PDF (not saved) and tells listeners, so More shows its row.
+  void setImportDebug(List<String> lines) {
+    lastImportDebug = lines;
+    notifyListeners();
+  }
+
   Future<void> setThemeMode(ThemeMode m) async {
     themeMode = m;
     await save();

@@ -24,6 +24,9 @@ Future<Uint8List?> Function() pickStatementPdf = _pickPdf;
 
 Future<void> importStatement(BuildContext context) async {
   final state = context.read<AppState>();
+  // The shell outlives the screen that started the import: the empty Dashboard is replaced as soon as the
+  // first payments arrive, so the summary is shown from the shell when [context] is gone (review F2).
+  final shell = HomeShellState.maybeOf(context);
   final bytes = await pickStatementPdf();
   if (bytes == null || !context.mounted) return;
 
@@ -44,7 +47,7 @@ Future<void> importStatement(BuildContext context) async {
     }
     if (!context.mounted) return;
   }
-  state.lastImportDebug = result.debugLines;
+  state.setImportDebug(result.debugLines);
   if (result.rows.isEmpty) {
     final readable = result.debugLines.length > 3;
     final show = await showGlassSheet<bool>(
@@ -60,12 +63,25 @@ Future<void> importStatement(BuildContext context) async {
     return;
   }
   final summary = await state.importParsed(result);
-  if (!context.mounted) return;
-  final review = await showGlassSheet<bool>(
-    context: context,
-    builder: (c) => ImportSummarySheet(summary: summary),
-  );
-  if (review == true && context.mounted) {
+  final Future<bool?> sheet;
+  if (context.mounted) {
+    sheet = showGlassSheet<bool>(
+      context: context,
+      builder: (c) => ImportSummarySheet(summary: summary),
+    );
+  } else if (shell != null && shell.mounted) {
+    sheet = showGlassSheet<bool>(
+      context: shell.context,
+      builder: (c) => ImportSummarySheet(summary: summary),
+    );
+  } else {
+    return;
+  }
+  final review = await sheet;
+  if (review != true) return;
+  if (shell != null && shell.mounted) {
+    shell.openTransactions(uncategorizedOnly: true);
+  } else if (context.mounted) {
     HomeShellState.maybeOf(context)?.openTransactions(uncategorizedOnly: true);
   }
 }
@@ -304,41 +320,64 @@ class ImportDebugScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: ListView(
+      // Built lazily: a statement can have thousands of lines (review, 2026-11-06). Item 0 is the privacy
+      // note; the lines follow as one glass card made of slices (rounded and bordered at its ends).
+      body: ListView.builder(
         padding: EdgeInsets.fromLTRB(
           AppTokens.s4,
           AppTokens.s2,
           AppTokens.s4,
           MediaQuery.paddingOf(context).bottom + AppTokens.s6,
         ),
-        children: [
-          GlassCard(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconBadge(icon: Icons.privacy_tip_outlined, color: t.warn, size: 36),
-                const SizedBox(width: AppTokens.s3),
-                Expanded(
-                  child: Text(
-                    'This is the text the app found in your PDF, line by line (page, x/y position: text). '
-                    'It contains your personal details – blur names, account numbers and phone numbers before '
-                    'sharing a screenshot.',
-                    style: t.body,
-                  ),
+        itemCount: lines.length + 1,
+        itemBuilder: (c, i) {
+          if (i == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppTokens.s3),
+              child: GlassCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IconBadge(icon: Icons.privacy_tip_outlined, color: t.warn, size: 36),
+                    const SizedBox(width: AppTokens.s3),
+                    Expanded(
+                      child: Text(
+                        'This is the text the app found in your PDF, line by line (page, x/y position: text). '
+                        'It contains your personal details – blur names, account numbers and phone numbers '
+                        'before sharing a screenshot.',
+                        style: t.body,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
+            );
+          }
+          final first = i == 1, last = i == lines.length;
+          const r = Radius.circular(AppTokens.rMd);
+          final side = BorderSide(color: t.border);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.vertical(top: first ? r : Radius.zero, bottom: last ? r : Radius.zero),
+              border: Border(
+                left: side,
+                right: side,
+                top: first ? side : BorderSide.none,
+                bottom: last ? side : BorderSide.none,
+              ),
             ),
-          ),
-          const SizedBox(height: AppTokens.s3),
-          GlassCard(
-            title: '${lines.length} lines',
-            padding: const EdgeInsets.all(AppTokens.s4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [for (final l in lines) Text(l, style: mono)],
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppTokens.s4,
+                first ? AppTokens.s4 : 0,
+                AppTokens.s4,
+                last ? AppTokens.s4 : 0,
+              ),
+              child: Text(lines[i - 1], style: mono),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -504,7 +504,10 @@ class GradientButton extends StatelessWidget {
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
-  const GradientButton({super.key, required this.label, this.icon, this.onPressed});
+
+  /// False drops the soft glow underneath, for small buttons inside cards (it read as a hard lip there).
+  final bool glow;
+  const GradientButton({super.key, required this.label, this.icon, this.onPressed, this.glow = true});
 
   @override
   Widget build(BuildContext context) {
@@ -521,7 +524,7 @@ class GradientButton extends StatelessWidget {
             gradient: t.primaryGradient,
             borderRadius: radius,
             boxShadow: [
-              if (enabled)
+              if (enabled && glow)
                 BoxShadow(
                   color: t.primary.withValues(alpha: 0.35),
                   blurRadius: 28,

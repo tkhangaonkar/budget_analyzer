@@ -269,9 +269,6 @@ class _VoiceScreenState extends State<VoiceScreen> {
               bottomLeft: round,
               bottomRight: tail,
             ),
-            boxShadow: [
-              BoxShadow(color: t.primary.withValues(alpha: 0.25), blurRadius: 16, offset: const Offset(0, 6)),
-            ],
           ),
           child: Text(m.text, style: t.body.copyWith(color: Theme.of(context).colorScheme.onPrimary)),
         ),
@@ -372,7 +369,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                         child: SizedBox(
                           width: 112,
                           height: 44,
-                          child: GradientButton(label: 'Save', onPressed: () => _save(m, d)),
+                          child: GradientButton(label: 'Save', glow: false, onPressed: () => _save(m, d)),
                         ),
                       ),
                     ),
@@ -417,6 +414,8 @@ class _MicButton extends StatelessWidget {
       child: Semantics(
         button: true,
         label: label,
+        // The InkWell below is excluded, so the tap action is given here (TalkBack, review F1).
+        onTap: onPressed,
         excludeSemantics: true,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -434,8 +433,7 @@ class _MicButton extends StatelessWidget {
               BoxShadow(
                 color: glow.withValues(alpha: listening ? 0.6 : 0.45),
                 blurRadius: listening ? 28 : 20,
-                spreadRadius: listening ? 4 : 0,
-                offset: const Offset(0, 4),
+                spreadRadius: listening ? 4 : 1,
               ),
             ],
           ),
