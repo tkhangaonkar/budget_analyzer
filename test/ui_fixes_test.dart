@@ -7,6 +7,7 @@ import 'package:budget_analyzer/logic/analytics.dart';
 import 'package:budget_analyzer/main.dart';
 import 'package:budget_analyzer/models/models.dart';
 import 'package:budget_analyzer/ui/import_flow.dart';
+import 'package:budget_analyzer/ui/theme.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,7 +101,7 @@ void main() {
     await tester.tap(find.text('Categorize now'));
     await tester.pumpAndSettle();
     expect(tester.state<HomeShellState>(find.byType(HomeShell)).index, 1);
-    final chip = tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Needs category'));
+    final chip = tester.widget<FilterPill>(find.widgetWithText(FilterPill, 'Needs category'));
     expect(chip.selected, isTrue);
   });
 
@@ -182,7 +183,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.state<HomeShellState>(find.byType(HomeShell)).go(1);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(SearchBar), 'coffee');
+    await tester.enterText(find.byType(TextField), 'coffee');
     await tester.pumpAndSettle();
     expect(find.text('Corner Shop'), findsOneWidget);
   });

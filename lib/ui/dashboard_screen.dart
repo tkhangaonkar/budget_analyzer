@@ -100,7 +100,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                             share: cur.spent <= 0 ? 0 : e.value / cur.spent,
                             prev: prev?.byCategory[e.key],
                             budget: s.budgets[e.key],
-                            trend: categoryTrend(s.visibleTxns, e.key, m),
+                            trend: categoryTrend(s.visibleTxns, e.key, m, fromFirstData: true),
                             onTap: () => shell?.openTransactions(category: e.key),
                           ),
                       ],
@@ -441,7 +441,10 @@ class _CategoryRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppTokens.s2),
-                Sparkline(trend, width: 48, height: 22, colors: [color.withValues(alpha: 0.3), color]),
+                // A line needs two months; the space stays reserved so rows line up.
+                trend.length < 2
+                    ? const SizedBox(width: 48, height: 22)
+                    : Sparkline(trend, width: 48, height: 22, colors: [color.withValues(alpha: 0.3), color]),
                 const SizedBox(width: AppTokens.s3),
                 ConstrainedBox(
                   constraints: const BoxConstraints(minWidth: 72),

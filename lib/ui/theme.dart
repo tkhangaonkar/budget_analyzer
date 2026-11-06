@@ -545,7 +545,14 @@ class GradientButton extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (icon != null) ...[Icon(icon, color: Colors.white, size: 20), const SizedBox(width: 8)],
-                    Text(label, style: t.label.copyWith(color: Colors.white, fontSize: 16)),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.label.copyWith(color: Colors.white, fontSize: 16),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1008,6 +1015,114 @@ class ErrorPanel extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// WP8 (Payments, txn sheet, edit screen): shared widgets added on 2026-11-05.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A glass filter pill that can be on or off, such as "Needs category" on Payments. Selected pills take a
+/// blue tint and a blue border. [trailing] (for example an expand icon) marks a pill that opens a picker.
+/// Semantics report it as a button with its selected state.
+class FilterPill extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final Widget? trailing;
+  final bool selected;
+  final VoidCallback? onTap;
+  const FilterPill({super.key, required this.label, this.icon, this.trailing, this.selected = false, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final fg = selected ? t.textHi : t.textMid;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? t.primary.withValues(alpha: t.isDark ? 0.22 : 0.14) : t.surfaceRaised,
+        shape: StadiumBorder(side: BorderSide(color: selected ? t.primary.withValues(alpha: 0.6) : t.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(icon == null ? 14 : 10, 8, trailing == null ? 14 : 8, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[Icon(icon, size: 16, color: selected ? t.primary : fg), const SizedBox(width: 6)],
+                Text(label, style: t.label.copyWith(fontSize: 13, color: fg)),
+                if (trailing != null) ...[
+                  const SizedBox(width: 2),
+                  IconTheme.merge(
+                    data: IconThemeData(size: 18, color: fg),
+                    child: trailing!,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// WP9 additions (Budgets and Insights). Shared, so other screens may use them too.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The title row at the top of a tab screen that has no app bar, with an optional [trailing] action.
+class ScreenHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const ScreenHeader({super.key, required this.title, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTokens.s2, bottom: AppTokens.s1),
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(title, style: t.title.copyWith(fontSize: 22), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A tiny tinted label such as "NEW" next to a row title.
+class TagPill extends StatelessWidget {
+  final String text;
+  final Color color;
+  const TagPill(this.text, {super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: t.isDark ? 0.18 : 0.14),
+        borderRadius: BorderRadius.circular(AppTokens.rPill),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: color),
       ),
     );
   }

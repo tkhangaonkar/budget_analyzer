@@ -126,4 +126,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(shell.index, 1);
   });
+
+  testWidgets('category sparklines start at the first month with data; none with one point', (tester) async {
+    _phone(tester);
+    final now = DateTime.now();
+    final s = await _load(
+      tester,
+      Directory.systemTemp.createTempSync('wp7'),
+      (s) => s.addManual(date: now, amount: 80, isDebit: true, payee: 'Cafe', note: 'food'),
+    );
+    await _pump(tester, s);
+    expect(find.byType(Sparkline), findsNothing); // a single month: no flat-then-jump line
+
+    await tester.runAsync(
+      () => s.addManual(
+        date: DateTime(now.year, now.month - 1, 10),
+        amount: 50,
+        isDebit: true,
+        payee: 'Cafe',
+        note: 'food',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final line = tester.widget<Sparkline>(find.byType(Sparkline));
+    expect(line.values, hasLength(2));
+  });
+
+  for (final (size, scale) in [(const Size(360, 640), 2.0), (const Size(320, 568), 1.5)]) {
+    testWidgets('welcome screen fits ${size.width.toInt()}x${size.height.toInt()} at text scale $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: MediaQuery(
+            data: MediaQueryData(size: size, textScaler: TextScaler.linear(scale)),
+            child: WelcomeScreen(onImport: () {}, onSkip: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Skip'), 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Skip'));
+    });
+  }
 }

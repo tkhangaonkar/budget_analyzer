@@ -14,11 +14,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Files not yet migrated to tokens (rule 1 only). Each work package removes its files:
-/// WP8 transactions_screen.dart; WP9 insights_screen.dart. WP10 removed voice_screen.dart, more_screen.dart and
+/// WP8 removed transactions_screen.dart, WP9 insights_screen.dart and WP10 voice_screen.dart, more_screen.dart and
 /// import_flow.dart. WP7 removed dashboard_screen.dart, common.dart and lib/models/models.dart (category
 /// colours moved to `AppTokens.builtinCategoryColors`, read with `AppTokens.catColor`).
-/// The list must end empty (typed `<String>{}` so an empty literal stays a Set).
-const notYetMigrated = <String>{'lib/ui/insights_screen.dart', 'lib/ui/transactions_screen.dart'};
+/// The list is empty; keep it so (typed `<String>{}` so the empty literal stays a Set).
+const notYetMigrated = <String>{};
 
 class _Code {
   var depth = 0; // open braces inside a `${...}` interpolation

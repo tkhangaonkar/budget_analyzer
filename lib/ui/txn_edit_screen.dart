@@ -34,7 +34,8 @@ class TxnEditScreen extends StatefulWidget {
 
 class _TxnEditScreenState extends State<TxnEditScreen> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _amount, _payee, _note;
+  late final _AmountController _amount;
+  late final TextEditingController _payee, _note;
   late DateTime _date;
   late bool _isDebit;
   String? _category; // null = automatic
@@ -47,7 +48,7 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     super.initState();
     final t = widget.txn;
     final amt = t?.amount ?? widget.amount;
-    _amount = TextEditingController(
+    _amount = _AmountController(
       text: amt == null ? '' : (amt == amt.roundToDouble() ? amt.toStringAsFixed(0) : amt.toStringAsFixed(2)),
     );
     _payee = TextEditingController(text: t?.payee ?? widget.payee ?? '');
@@ -100,157 +101,319 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     if (mounted) Navigator.pop(context, true);
   }
 
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      // Older payments (imported or entered before 2015) must stay inside the picker's range.
+      firstDate: _date.isBefore(DateTime(2015)) ? DateTime(_date.year, _date.month, _date.day) : DateTime(2015),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (d != null) setState(() => _date = d);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final t = widget.txn;
     final fromStatement = t != null && t.source != TxnSource.manual;
-    final theme = Theme.of(context);
+    final tk = AppTokens.of(context);
     final cat = _category == null ? null : s.cat(_category!);
     final accounts = {'Cash', ...s.accounts.where((a) => !a.contains('••')), if (t != null) t.account}.toList();
+    final note = tk.caption.copyWith(color: tk.textMid, height: 1.4);
+    Widget dropdown<T>(T value, List<(T, String)> items, ValueChanged<T> onChanged) => DropdownButton<T>(
+      value: value,
+      underline: const SizedBox.shrink(),
+      borderRadius: BorderRadius.circular(AppTokens.rSm),
+      isDense: true,
+      // DropdownButton does not inherit the default text style, so start from the theme's.
+      style: Theme.of(context).textTheme.labelLarge?.merge(tk.label.copyWith(color: tk.textMid)),
+      iconEnabledColor: tk.textLo,
+      items: [for (final (v, label) in items) DropdownMenuItem(value: v, child: Text(label))],
+      onChanged: (v) => v == null ? null : onChanged(v),
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(t == null ? 'Add transaction' : 'Edit transaction'),
-        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
-      ),
+      appBar: AppBar(title: Text(t == null ? 'Add transaction' : 'Edit transaction')),
       body: Form(
         key: _form,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s4, AppTokens.s6),
           children: [
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('Money spent'), icon: Icon(Icons.arrow_upward)),
-                ButtonSegment(value: false, label: Text('Money received'), icon: Icon(Icons.arrow_downward)),
-              ],
-              selected: {_isDebit},
-              onSelectionChanged: (v) => setState(() {
-                _isDebit = v.first;
-                if (_kind != TxnKind.transfer) _kind = _isDebit ? TxnKind.expense : TxnKind.income;
-              }),
+            Center(
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Money spent'), icon: Icon(Icons.arrow_upward, size: 18)),
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Money received'),
+                    icon: Icon(Icons.arrow_downward, size: 18),
+                  ),
+                ],
+                selected: {_isDebit},
+                onSelectionChanged: (v) => setState(() {
+                  _isDebit = v.first;
+                  if (_kind != TxnKind.transfer) _kind = _isDebit ? TxnKind.expense : TxnKind.income;
+                }),
+              ),
             ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _amount,
-              autofocus: t == null && widget.amount == null,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))],
-              style: theme.textTheme.headlineSmall,
-              decoration: const InputDecoration(labelText: 'Amount', prefixText: '₹ ', border: OutlineInputBorder()),
-              validator: (v) {
-                final d = double.tryParse((v ?? '').replaceAll(',', '').trim());
-                return d == null || d <= 0 ? 'Enter an amount' : null;
-              },
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppTokens.s6),
+            _AmountField(controller: _amount, autofocus: t == null && widget.amount == null, credit: !_isDebit),
+            const SizedBox(height: AppTokens.s6),
+            _FieldLabel(_isDebit ? 'Paid to' : 'Received from'),
             TextFormField(
               controller: _payee,
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
-                labelText: _isDebit ? 'Paid to' : 'Received from',
                 hintText: _isDebit ? 'e.g. DMart, auto, Ramesh' : 'e.g. Salary, Tejas',
-                border: const OutlineInputBorder(),
+                prefixIcon: Icon(_isDebit ? Icons.storefront_outlined : Icons.person_outline, color: tk.textMid),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppTokens.s3),
+            const _FieldLabel('Note'),
             TextFormField(
               controller: _note,
-              decoration: const InputDecoration(
-                labelText: 'Note',
+              decoration: InputDecoration(
                 hintText: 'e.g. groceries, lunch, petrol',
-                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.sticky_note_2_outlined, color: tk.textMid),
               ),
             ),
-            const SizedBox(height: 12),
-            Card(
-              elevation: 0,
-              color: theme.colorScheme.surfaceContainerHigh,
+            const SizedBox(height: AppTokens.s4),
+            GlassCard(
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.event),
-                    title: const Text('Date'),
-                    trailing: Text(DateFormat('EEE, d MMM yyyy').format(_date)),
-                    onTap: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: _date,
-                        firstDate: DateTime(2015),
-                        lastDate: DateTime.now().add(const Duration(days: 1)),
-                      );
-                      if (d != null) setState(() => _date = d);
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: Icon(
-                      cat?.iconData ?? Icons.auto_awesome,
-                      color: cat == null ? null : AppTokens.of(context).catColor(cat),
+                  _Row(
+                    icon: Icons.event_outlined,
+                    title: 'Date',
+                    trailing: Text(
+                      DateFormat('EEE, d MMM yyyy').format(_date),
+                      style: tk.label.copyWith(color: tk.textMid),
                     ),
-                    title: const Text('Category'),
-                    trailing: Text(cat?.name ?? 'Automatic'),
+                    onTap: _pickDate,
+                  ),
+                  const _RowDivider(),
+                  _Row(
+                    icon: cat?.iconData ?? Icons.auto_awesome,
+                    color: cat == null ? null : tk.catColor(cat),
+                    title: 'Category',
+                    trailing: Text(cat?.name ?? 'Automatic', style: tk.label.copyWith(color: tk.textMid)),
                     onTap: () async {
                       final id = await pickCategory(context, s, selected: _category);
                       if (id != null && id.isNotEmpty) setState(() => _category = id);
                     },
                   ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.swap_horiz),
-                    title: const Text('Counts as'),
-                    trailing: DropdownButton<TxnKind>(
-                      value: _kind,
-                      underline: const SizedBox.shrink(),
-                      items: [
-                        if (_isDebit) const DropdownMenuItem(value: TxnKind.expense, child: Text('Expense')),
-                        if (!_isDebit) const DropdownMenuItem(value: TxnKind.income, child: Text('Income')),
-                        if (!_isDebit) const DropdownMenuItem(value: TxnKind.refund, child: Text('Refund')),
-                        const DropdownMenuItem(value: TxnKind.transfer, child: Text('Own transfer')),
+                  const _RowDivider(),
+                  _Row(
+                    icon: Icons.swap_horiz,
+                    title: 'Counts as',
+                    trailing: dropdown<TxnKind>(
+                      _kind,
+                      [
+                        if (_isDebit) (TxnKind.expense, 'Expense'),
+                        if (!_isDebit) (TxnKind.income, 'Income'),
+                        if (!_isDebit) (TxnKind.refund, 'Refund'),
+                        (TxnKind.transfer, 'Own transfer'),
                       ],
-                      onChanged: (v) => setState(() {
-                        _kind = v!;
+                      (v) => setState(() {
+                        _kind = v;
                         _kindTouched = true;
                       }),
                     ),
                   ),
                   if (!fromStatement) ...[
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.account_balance_wallet_outlined),
-                      title: const Text('Paid with'),
-                      trailing: DropdownButton<String>(
-                        value: _account,
-                        underline: const SizedBox.shrink(),
-                        items: [for (final a in accounts) DropdownMenuItem(value: a, child: Text(a))],
-                        onChanged: (v) => setState(() => _account = v!),
-                      ),
+                    const _RowDivider(),
+                    _Row(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'Paid with',
+                      trailing: dropdown<String>(_account, [
+                        for (final a in accounts) (a, a),
+                      ], (v) => setState(() => _account = v)),
                     ),
                   ],
                 ],
               ),
             ),
             if (fromStatement) ...[
-              const SizedBox(height: 12),
-              Text(
-                'This payment came from ${t.seenIn.join(' + ')}. Your changes are kept even if you import '
-                'the statement again.',
-                style: theme.textTheme.bodySmall,
+              const SizedBox(height: AppTokens.s3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  'This payment came from ${t.seenIn.join(' + ')}. Your changes are kept even if you import '
+                  'the statement again.',
+                  style: note,
+                ),
               ),
             ],
             if (t == null) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Use this for cash payments or anything that is not in a statement yet. '
-                'If the same payment later shows up in an imported statement, you can delete one of them.',
-                style: theme.textTheme.bodySmall,
+              const SizedBox(height: AppTokens.s3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  'Use this for cash payments or anything that is not in a statement yet. '
+                  'If the same payment later shows up in an imported statement, you can delete one of them.',
+                  style: note,
+                ),
               ),
             ],
-            const SizedBox(height: 24),
-            FilledButton.icon(onPressed: _save, icon: const Icon(Icons.check), label: const Text('Save')),
           ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppTokens.s4,
+            AppTokens.s2,
+            AppTokens.s4,
+            AppTokens.s3 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: GradientButton(label: 'Save', icon: Icons.check, onPressed: _save),
         ),
       ),
     );
   }
+}
+
+/// A big, thin, centred amount input with the rupee sign beside it. The paise after the dot are dimmed,
+/// as in [HeroAmount]. Validation errors show centred below it.
+class _AmountField extends StatelessWidget {
+  final _AmountController controller;
+  final bool autofocus;
+  final bool credit;
+  const _AmountField({required this.controller, required this.autofocus, required this.credit});
+
+  static String? validate(String? v) {
+    final d = double.tryParse((v ?? '').replaceAll(',', '').trim());
+    return d == null || d <= 0 ? 'Enter an amount' : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    final style = tk.heroAmount.copyWith(color: credit ? tk.success : tk.textHi);
+    return FormField<String>(
+      initialValue: controller.text,
+      validator: (_) => validate(controller.text),
+      builder: (state) => Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('₹', style: style.copyWith(color: tk.textMid)),
+              const SizedBox(width: AppTokens.s2),
+              Flexible(
+                child: IntrinsicWidth(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 40),
+                    child: Semantics(
+                      label: 'Amount',
+                      child: TextField(
+                        controller: controller,
+                        autofocus: autofocus,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))],
+                        style: style,
+                        cursorColor: tk.primary,
+                        onChanged: (v) {
+                          state.didChange(v);
+                          if (state.hasError) state.validate();
+                        },
+                        decoration: InputDecoration(
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          hintText: '0',
+                          hintStyle: style.copyWith(color: tk.textLo),
+                          contentPadding: EdgeInsets.zero,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (state.errorText != null) ...[
+            const SizedBox(height: AppTokens.s1),
+            Text(state.errorText!, style: tk.caption.copyWith(color: tk.danger, fontSize: 13)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Draws the part after the dot at 40% opacity, like [HeroAmount]'s paise.
+class _AmountController extends TextEditingController {
+  _AmountController({super.text});
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    final dot = text.indexOf('.');
+    if (dot < 0 || style == null) {
+      return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
+    }
+    return TextSpan(
+      style: style,
+      children: [
+        TextSpan(text: text.substring(0, dot)),
+        TextSpan(
+          text: text.substring(dot),
+          style: style.copyWith(color: style.color?.withValues(alpha: 0.4)),
+        ),
+      ],
+    );
+  }
+}
+
+/// One row of the glass details list: a small badge, a title and a value on the right.
+class _Row extends StatelessWidget {
+  final IconData icon;
+  final Color? color;
+  final String title;
+  final Widget trailing;
+  final VoidCallback? onTap;
+  const _Row({required this.icon, this.color, required this.title, required this.trailing, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    return ListTile(
+      contentPadding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
+      horizontalTitleGap: AppTokens.s3,
+      leading: IconBadge(icon: icon, color: color ?? tk.primary, size: 34),
+      title: Text(title, style: tk.label),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          trailing,
+          if (onTap != null) Icon(Icons.chevron_right, color: tk.textLo, size: 20),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  final String text;
+  const _FieldLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, AppTokens.s2),
+      child: Text(text, style: t.caption.copyWith(color: t.textMid, letterSpacing: 0.3)),
+    );
+  }
+}
+
+class _RowDivider extends StatelessWidget {
+  const _RowDivider();
+  @override
+  Widget build(BuildContext context) => const Divider(indent: 62, endIndent: 14);
 }
