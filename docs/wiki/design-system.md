@@ -256,5 +256,48 @@ changed the following; "before" means as of tkhangaonkar/budget_analyzer@8164453
 - Tests: `test/analytics_helpers_test.dart` (rounding, savings tone), `test/payments_test.dart` (Add button
   hide/show), `test/more_voice_import_test.dart` (voice clock).
 
+## Account balance card (2026-11-06)
+
+On 2026-11-06 the owner reported "my bank balance and the balance in the app are different". The Dashboard showed no
+balance: the figure they compared was "Saved" (the month's income minus spending). In
+tkhangaonkar/budget_analyzer@4d025a6 (branch `fix-import-balance`):
+
+- **Account balance card** under the Received/Saved row: for each bank account (UPI-app and manual entries have no
+  balance), the balance of its most recent statement row with "as of <date>", and a "Total balance" row when
+  there are several accounts. It follows the account filter and is hidden when no account has a balance.
+  Balances keep their paise (`paymentMoney`), because they are compared with the bank's own figure; a negative
+  balance uses `danger`. The amount takes up to half the row; the account name wraps to two lines.
+- `latestBalances()` in `lib/logic/analytics.dart` picks the closing row of the last day by the running balance,
+  with statement order as tie-break. `AppState` sorts payments by date with a stable sort since that commit, so
+  rows of one day keep statement order (`List.sort` is not stable).
+- On 2026-11-06 an independent review of 4d025a6 found that list order is not statement order once a bank row
+  merges into an app row imported earlier (the merged payment keeps the app row's list position): POP "received
+  ₹100" on 5 Nov, then SBI 5 Nov debit 100 (bal 900) and credit 100 (bal 1000, merged) showed 900, not 1000.
+  As of tkhangaonkar/budget_analyzer@59411dc, every imported payment stores its statement position (`Txn.seq`,
+  saved as `seq`; each import continues after the largest stored value; a merge keeps the bank row's value),
+  and `latestBalances()` picks the largest position on the last day. Files saved before have no `seq` and still
+  use the running-balance check.
+- **Labels**: "Received in Nov" and "Saved in Nov" / "Overspent in Nov" (the month shown), two lines allowed.
+  Before this they read "Received" and "Saved".
+- The SBI fixtures' per-row balances were checked to be the statement's closing balance after each row.
+- Tests: `test/balance_card_test.dart`, including 360x640 and 412x915, dark and light, text x1.5 with the real
+  Roboto font; `BALANCE_SHOTS=<dir> flutter test --update-goldens test/balance_card_test.dart` writes the renders.
+
+## Categories page (2026-11-06)
+
+As of tkhangaonkar/budget_analyzer@898b470 (branch `fix-lock-categories`):
+
+- More → Organise → "Categories" (replacing "Add a category") opens `CategoriesPage`
+  (`lib/ui/categories_screen.dart`): "Your categories" and "Built-in" `GlassSection`s with `IconBadge` rows,
+  payment counts, "hidden from pickers" and "was <default name>". An add button opens the same sheet.
+- `CategoryEditor` (glass sheet): name; for custom categories the `categoryPalette` colours and the icon grid,
+  plus a red "Delete category"; for built-in ones a "Show in pickers" switch (not for Other) and "Use <default>".
+  Uncategorized does not open. `DeleteCategorySheet` lists what moves and a "Move to" row that opens
+  `pickCategory` (which gained `exclude` and `includeHidden`).
+- Renders on 2026-11-06 (`SHOTS=1 flutter test --update-goldens test/categories_test.dart`, written to
+  `test/shots/`) at 412x915 dark and light and 360x640 with 1.5x text. The first render showed boxes for the
+  red `FilledButton` label (the button theme's text style has no font family, a test-renderer artifact also
+  noted for the WP8 dropdown) and an ellipsized switch subtitle at 1.5x; both were fixed before the commit.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

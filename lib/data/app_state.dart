@@ -90,6 +90,8 @@ class _Snapshot {
   final bool lock;
   final bool onboarded;
   final ThemeMode theme;
+  final Map<String, String> catNames;
+  final Set<String> hiddenCats;
   _Snapshot({
     required this.txns,
     required this.cats,
@@ -99,6 +101,8 @@ class _Snapshot {
     required this.lock,
     required this.onboarded,
     required this.theme,
+    required this.catNames,
+    required this.hiddenCats,
   });
 }
 
@@ -110,6 +114,18 @@ class AppState extends ChangeNotifier {
   final Map<String, PayeeRule> payeeRules = {};
   final Map<String, double> budgets = {}; // category id or '__total' -> monthly limit
   bool appLock = false;
+
+  /// Names the owner gave built-in categories (id -> name), saved as `catNames`. Built-in categories are
+  /// never written to the data file themselves; only these overrides are.
+  final Map<String, String> builtinNames = {};
+
+  /// Built-in categories hidden from the category pickers, saved as `hiddenCats`. Payments already in a
+  /// hidden category keep showing it.
+  final Set<String> hiddenCategories = {};
+
+  /// Built-in categories that cannot be hidden: Other is where deleted categories' payments go by
+  /// default, and Uncategorized is "needs a category" (it cannot be renamed either).
+  static const fixedCategories = {uncategorized, 'other'};
 
   /// Today's date and time for features that read the clock, such as voice drafts' "yesterday". Tests and
   /// screenshots set a fixed clock so their results do not change from day to day. Not saved.
@@ -131,7 +147,21 @@ class AppState extends ChangeNotifier {
   File? _file;
 
   // ---------- derived ----------
-  List<SpendCategory> get categories => [...defaultCategories, ...customCategories];
+  /// Every category: the built-in ones (with the owner's names) and the custom ones, hidden ones included.
+  List<SpendCategory> get categories => [
+    for (final c in defaultCategories)
+      switch (builtinNames[c.id]) {
+        final String name => SpendCategory.builtin(c.id, name, c.icon),
+        null => c,
+      },
+    ...customCategories,
+  ];
+
+  /// The categories offered in pickers: [categories] without the hidden ones.
+  List<SpendCategory> get pickableCategories => categories.where((c) => !hiddenCategories.contains(c.id)).toList();
+
+  static bool isBuiltinCategory(String id) => defaultCategories.any((c) => c.id == id);
+  bool isCustomCategory(String id) => customCategories.any((c) => c.id == id);
   Map<String, SpendCategory> get categoryById => {for (final c in categories) c.id: c};
   SpendCategory cat(String id) => categoryById[id] ?? defaultCategories.last;
   Map<String, String> get tags => {...defaultTags, ...userTags};
@@ -148,6 +178,19 @@ class AppState extends ChangeNotifier {
   }
 
   MonthSummary summary(Month m) => MonthSummary.build(m, visibleTxns);
+
+  /// Newest date first. Stable: payments of one day keep their statement order (oldest first), which
+  /// `latestBalances` uses to find a day's closing balance. `List.sort` alone is not stable.
+  void _sortTxns() {
+    final pos = Map<Txn, int>.identity();
+    for (final (i, t) in txns.indexed) {
+      pos[t] = i;
+    }
+    txns.sort((a, b) {
+      final c = b.date.compareTo(a.date);
+      return c != 0 ? c : (pos[a] ?? 0).compareTo(pos[b] ?? 0);
+    });
+  }
 
   // ---------- persistence ----------
   /// Loads the data file. Never throws. A file that cannot be read is moved aside to
@@ -226,6 +269,8 @@ class AppState extends ChangeNotifier {
     'lock': appLock,
     'onboarded': onboarded,
     'theme': themeMode.name,
+    'catNames': builtinNames,
+    'hiddenCats': hiddenCategories.toList()..sort(),
   };
 
   /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
@@ -250,6 +295,8 @@ class AppState extends ChangeNotifier {
         lock: j['lock'] as bool? ?? false,
         onboarded: j['onboarded'] as bool? ?? true,
         theme: themeModeFromJson(j['theme']),
+        catNames: _catNamesFromJson(j['catNames']),
+        hiddenCats: _hiddenCatsFromJson(j['hiddenCats']),
       );
     } on FormatException {
       rethrow;
@@ -277,7 +324,29 @@ class AppState extends ChangeNotifier {
     appLock = d.lock;
     onboarded = d.onboarded;
     themeMode = d.theme;
+    builtinNames
+      ..clear()
+      ..addAll(d.catNames);
+    hiddenCategories
+      ..clear()
+      ..addAll(d.hiddenCats);
   }
+
+  /// The saved `catNames`: names for built-in categories. Files from before 2026-11-06 have none; entries
+  /// that are not a string name for a known built-in category are skipped, not rejected.
+  static Map<String, String> _catNamesFromJson(Object? v) => {
+    if (v is Map)
+      for (final e in v.entries)
+        if (e.key is String && isBuiltinCategory(e.key as String) && e.key != uncategorized)
+          if (e.value case final String name when name.trim().isNotEmpty) e.key as String: name.trim(),
+  };
+
+  /// The saved `hiddenCats`: hidden built-in categories. Unknown ids, Other and Uncategorized are skipped.
+  static Set<String> _hiddenCatsFromJson(Object? v) => {
+    if (v is List)
+      for (final id in v)
+        if (id is String && isBuiltinCategory(id) && !fixedCategories.contains(id)) id,
+  };
 
   /// The saved `theme` value as a [ThemeMode]: "light" and "system" as named, anything else dark.
   static ThemeMode themeModeFromJson(Object? v) => switch (v) {
@@ -389,7 +458,10 @@ class AppState extends ChangeNotifier {
     var added = 0, dup = 0, unc = 0, merged = 0;
     final seenInFile = <String, int>{};
     final usedMatches = <Txn>{};
+    // statement positions continue after every stored one
+    var seq = txns.fold(-1, (m, t) => (t.seq ?? -1) > m ? t.seq ?? -1 : m) + 1;
     for (final row in r.rows) {
+      final rowSeq = seq++;
       final info = infoFor(row);
       final isDebit = row.debit > 0;
       final amount = isDebit ? row.debit : row.credit;
@@ -424,6 +496,7 @@ class AppState extends ChangeNotifier {
         category: category,
         kind: kind,
         source: source,
+        seq: rowSeq,
       );
       existing.add(id);
       final match = _findMatch(t, usedMatches);
@@ -437,7 +510,7 @@ class AppState extends ChangeNotifier {
       txns.add(t);
       added++;
     }
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
     final dates = r.rows.map((e) => e.date).toList()..sort();
     return ImportSummary(
@@ -467,6 +540,7 @@ class AppState extends ChangeNotifier {
         ..id = bank.id
         ..account = bank.account
         ..balance = bank.balance
+        ..seq = bank.seq
         ..narration = bank.narration
         ..source = TxnSource.bank
         ..payeeKey = bank.payeeKey;
@@ -521,7 +595,7 @@ class AppState extends ChangeNotifier {
       source: TxnSource.manual,
     );
     txns.add(t);
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
     return t;
   }
@@ -559,7 +633,7 @@ class AppState extends ChangeNotifier {
         ..category = cat
         ..kind = k;
     }
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
   }
 
@@ -658,6 +732,70 @@ class AppState extends ChangeNotifier {
     customCategories.add(c);
     await save();
     return c;
+  }
+
+  /// How many payments are in category [id].
+  int paymentCount(String id) => txns.where((t) => t.category == id).length;
+
+  /// Changes a category. A custom category takes [name], [color] and [icon]. A built-in one only takes a
+  /// [name] (its colour and icon are theme tokens); its default name, or an empty one, clears the override.
+  /// Uncategorized cannot be changed.
+  Future<void> updateCategory(String id, {required String name, int? color, String? icon}) async {
+    final n = name.trim();
+    final i = customCategories.indexWhere((c) => c.id == id);
+    if (i >= 0) {
+      final old = customCategories[i];
+      customCategories[i] = SpendCategory(id, n.isEmpty ? old.name : n, color ?? old.color, icon ?? old.icon);
+    } else {
+      final builtin = defaultCategories.where((c) => c.id == id).firstOrNull;
+      if (builtin == null || id == uncategorized) return;
+      if (n.isEmpty || n == builtin.name) {
+        builtinNames.remove(id);
+      } else {
+        builtinNames[id] = n;
+      }
+    }
+    await save();
+  }
+
+  /// Hides a built-in category from the pickers, or shows it again. Other and Uncategorized are never
+  /// hidden; custom categories are deleted instead.
+  Future<void> setCategoryHidden(String id, bool hidden) async {
+    if (!isBuiltinCategory(id) || fixedCategories.contains(id)) return;
+    if (hidden) {
+      hiddenCategories.add(id);
+    } else {
+      hiddenCategories.remove(id);
+    }
+    await save();
+  }
+
+  /// Deletes custom category [id]. Its payments, remembered payees, note tags and budget move to [moveTo]
+  /// (Other by default); a budget is added to [moveTo]'s. When [moveTo] is Uncategorized the payments move
+  /// but the budget, payee rules and tags are dropped. Returns how many payments moved. Built-in categories cannot be deleted.
+  Future<int> deleteCategory(String id, {String moveTo = 'other'}) async {
+    if (!isCustomCategory(id)) throw ArgumentError.value(id, 'id', 'not a custom category');
+    if (moveTo == id || !categoryById.containsKey(moveTo)) throw ArgumentError.value(moveTo, 'moveTo');
+    var moved = 0;
+    for (final t in txns) {
+      if (t.category != id) continue;
+      t.category = moveTo;
+      moved++;
+    }
+    if (moveTo == uncategorized) {
+      // A rule or tag pointing at Uncategorized would pin future payments there and skip the merchant
+      // keywords, so they are dropped instead (review fix, 2026-11-06).
+      payeeRules.removeWhere((_, r) => r.category == id);
+      userTags.removeWhere((_, c) => c == id);
+    } else {
+      payeeRules.updateAll((_, r) => r.category == id ? PayeeRule(moveTo, r.kind) : r);
+      userTags.updateAll((_, c) => c == id ? moveTo : c);
+    }
+    final limit = budgets.remove(id);
+    if (limit != null && moveTo != uncategorized) budgets[moveTo] = (budgets[moveTo] ?? 0) + limit;
+    customCategories.removeWhere((c) => c.id == id);
+    await save();
+    return moved;
   }
 
   Future<void> setOnboarded() async {

@@ -15,6 +15,7 @@
 ## Decisions
 
 - [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md): 2026-11-05 decision to run a reliability pass and a dark "fintech" redesign; work package order from docs/PLAN.md.
+- [release-v1.0.6.md](release-v1.0.6.md): 2026-11-06 the owner's 4 reported v1.0.5 issues, the two fix branches combined on fixes-v1.0.6, and a backlog of deferred review nits.
 
 ## User preferences
 
@@ -22,17 +23,17 @@
 
 ## Subsystems
 
-- [design-system.md](design-system.md): 2026-11-05 WP6 theme tokens (`AppTokens`), shared glass widgets, standards rules and allow-list; 2026-11-05 WP7 shell, pill nav, Dashboard and welcome screen; 2026-11-05 WP8 Payments, sheet and add/edit; WP9 Budgets and Insights; 2026-11-05 WP10 voice, More, import flow, add menu.
-- [ui-correctness-fixes.md](ui-correctness-fixes.md): 2026-11-05 WP5 fixes (lock prompt loop, Add → Import → Categorize, voice double save, chart index, weekend insight, search case).
+- [design-system.md](design-system.md): 2026-11-05 WP6 theme tokens (`AppTokens`), shared glass widgets, standards rules and allow-list; 2026-11-05 WP7 shell, pill nav, Dashboard and welcome screen; 2026-11-05 WP8 Payments, sheet and add/edit; WP9 Budgets and Insights; 2026-11-05 WP10 voice, More, import flow, add menu; 2026-11-06 Account balance card; 2026-11-06 Categories page.
+- [ui-correctness-fixes.md](ui-correctness-fixes.md): 2026-11-05 WP5 fixes (lock prompt loop, Add → Import → Categorize, voice double save, chart index, weekend insight, search case); 2026-11-06 app lock prompt shown twice.
 - [sbi-statements.md](sbi-statements.md): SBI (YONO) statement quirks, the 2026-11-03 template-independent parser rewrite and 2026-11-05 WP4 parser fixes.
-- [pop-upi-statements.md](pop-upi-statements.md): POP UPI statement format and merging app notes with bank payments.
+- [pop-upi-statements.md](pop-upi-statements.md): POP UPI statement format and merging app notes with bank payments; 2026-11-06 U+0000 date separator fix.
 - [voice-input.md](voice-input.md): how spoken/typed entries become transactions; 2026-11-05 WP4 fixes (amount vs count, "got", dates).
-- [persistence-and-backups.md](persistence-and-backups.md): data file and backup format; 2026-11-05 WP2 decisions (all-or-nothing restore, corrupt file kept aside, serialised saves, `.bak`); 2026-11-05 WP10 `theme` setting.
+- [persistence-and-backups.md](persistence-and-backups.md): data file and backup format; 2026-11-05 WP2 decisions (all-or-nothing restore, corrupt file kept aside, serialised saves, `.bak`); 2026-11-05 WP10 `theme` setting; 2026-11-06 category overrides (`catNames`, `hiddenCats`).
 - [categorizer-and-merge.md](categorizer-and-merge.md): 2026-11-05 WP3 categorizer rules (rule kind vs direction, whole-word keywords, charges, note prefixes) and bank/app merge scoring.
 
 ## Recurring problems
 
-- [parser-regressions.md](parser-regressions.md): fixes to the rule-based statement and voice parsers regress other phrasings; 2026-11-05 WP4 cases, the corpus tests that catch them, and the review-process policy (required fixes only per round, one reviewer per lane).
+- [parser-regressions.md](parser-regressions.md): fixes to the rule-based statement and voice parsers regress other phrasings; 2026-11-05 WP4 cases, the corpus tests that catch them, and the review-process policy (required fixes only per round, one reviewer per lane); 2026-11-06 separator-glyph lesson.
 - [grey-screen-in-release.md](grey-screen-in-release.md): a grey screen in a release build means a build error; the 2026-11-05 donut-hole case and the lesson.
 
 ## Operations

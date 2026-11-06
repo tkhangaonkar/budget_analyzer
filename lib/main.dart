@@ -30,7 +30,11 @@ class BudgetApp extends StatelessWidget {
   /// Overrides the saved Appearance setting ([AppState.themeMode], dark by default, docs/PLAN.md B1).
   /// Tests pass a mode to render a given theme; the app passes none.
   final ThemeMode? themeMode;
-  const BudgetApp({super.key, this.themeMode});
+
+  /// Passed to [LockGate]; tests pass a fake prompt and clock.
+  final Future<bool> Function()? authenticate;
+  final DateTime Function() now;
+  const BudgetApp({super.key, this.themeMode, this.authenticate, this.now = DateTime.now});
 
   @override
   Widget build(BuildContext context) {
@@ -41,30 +45,50 @@ class BudgetApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: themeMode ?? saved,
-      builder: (context, child) => GlowBackground(child: child ?? const SizedBox.shrink()),
-      home: const LockGate(child: HomeShell()),
+      // The gate wraps the Navigator, so when locked it covers every route, sheet and dialog, and the
+      // Navigator (with whatever was open) stays in the tree to come back on unlock.
+      builder: (context, child) => GlowBackground(
+        child: LockGate(authenticate: authenticate, now: now, child: child ?? const SizedBox.shrink()),
+      ),
+      home: const HomeShell(),
     );
   }
 }
 
 /// Asks for fingerprint / screen lock when app lock is on.
+///
+/// The system prompt opens by itself once per lock; after a cancel only the Unlock button asks again
+/// (PLAN.md A1-5). The app locks again only after more than [lockAfter] in the background. The lifecycle
+/// changes the prompt itself causes on Android (inactive, sometimes paused, then resumed) are not time in
+/// the background.
 class LockGate extends StatefulWidget {
   final Widget child;
 
-  /// Shows the system unlock prompt; returns true when unlocked. Tests pass a fake.
+  /// Shows the system unlock prompt; returns true when unlocked. A thrown error counts as "not unlocked".
+  /// Tests pass a fake.
   final Future<bool> Function()? authenticate;
-  const LockGate({super.key, required this.child, this.authenticate});
+
+  /// The time, for the background timer. Tests pass a fake clock.
+  final DateTime Function() now;
+
+  static const lockAfter = Duration(minutes: 2);
+  const LockGate({super.key, required this.child, this.authenticate, this.now = DateTime.now});
   @override
   State<LockGate> createState() => _LockGateState();
 }
 
 class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   bool _unlocked = false;
+
+  /// A prompt is open. While it is, lifecycle changes come from the prompt, not from leaving the app.
   bool _asking = false;
 
   /// The prompt opens by itself once per lock. After a cancel only the Unlock button asks again (PLAN.md A1-5).
   bool _autoAsked = false;
-  DateTime? _pausedAt;
+
+  /// When the app went to the background, while unlocked; cleared on every resume. Before 2026-11-06 the
+  /// pause time was never cleared, so any later resume (such as the one after the prompt closes) re-locked.
+  DateTime? _backgroundSince;
 
   @override
   void initState() {
@@ -79,36 +103,59 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused) _pausedAt = DateTime.now();
-    if (s == AppLifecycleState.resumed && _pausedAt != null) {
-      // re-lock after 2 minutes in background
-      if (DateTime.now().difference(_pausedAt!) > const Duration(minutes: 2)) {
-        setState(() {
-          _unlocked = false;
-          _autoAsked = false;
-        });
-      }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        // Only time spent unlocked counts: a locked app has nothing to re-lock, and the prompt pauses the
+        // activity on some phones.
+        if (_unlocked && !_asking) _backgroundSince ??= widget.now();
+      case AppLifecycleState.resumed:
+        final since = _backgroundSince;
+        _backgroundSince = null;
+        if (since != null && _unlocked && widget.now().difference(since) > LockGate.lockAfter) {
+          setState(() {
+            _unlocked = false;
+            _autoAsked = false;
+          });
+        }
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
     }
   }
 
   Future<void> _auth() async {
-    if (_asking) return;
+    if (_asking || _unlocked) return;
     _asking = true;
+    var ok = false;
     try {
-      final ok = await (widget.authenticate ?? _systemAuth)();
-      if (mounted) setState(() => _unlocked = ok);
-    } catch (_) {
-      if (mounted) setState(() => _unlocked = false);
+      ok = await (widget.authenticate ?? _systemAuth)();
+    } catch (e) {
+      debugPrint('Unlock failed: $e');
     } finally {
       _asking = false;
     }
+    if (mounted && ok) setState(() => _unlocked = true);
   }
 
   static Future<bool> _systemAuth() async {
     final auth = LocalAuthentication();
     if (!await auth.isDeviceSupported()) return true;
-    return auth.authenticate(localizedReason: 'Unlock Budget Analyzer', persistAcrossBackgrounding: true);
+    try {
+      // persistAcrossBackgrounding must stay false. With it, local_auth_android 2.3.0 registers a lifecycle
+      // observer that starts a new BiometricPrompt on every resume of the activity, including the replayed
+      // resume when the observer is added and the one after the prompt itself closes. The second prompt
+      // ("Authentication required") cancels or outlives the first, and its success is dropped because the
+      // call has already returned, so the app stayed locked (owner report, 2026-11-06).
+      return await auth.authenticate(
+        localizedReason: 'Unlock Budget Analyzer',
+        persistAcrossBackgrounding: false,
+        sensitiveTransaction: false,
+      );
+    } on LocalAuthException catch (e) {
+      // The phone has no screen lock any more: there is nothing to check against (as when unsupported).
+      if (e.code == LocalAuthExceptionCode.noCredentialsSet) return true;
+      rethrow;
+    }
   }
 
   @override
@@ -119,11 +166,32 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
         body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading your data')),
       );
     }
-    if (!s.appLock || _unlocked) return widget.child;
-    if (!_autoAsked) {
+    final locked = s.appLock && !_unlocked;
+    if (locked && !_autoAsked) {
       _autoAsked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
     }
+    // The child (the app's Navigator) stays in the same place in the tree whether locked or not, so open
+    // pages, sheets and dialogs survive a lock. While locked it is not painted, focused, animated or
+    // announced, and cannot be touched.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: locked,
+          child: ExcludeFocus(
+            excluding: locked,
+            child: TickerMode(enabled: !locked, child: widget.child),
+          ),
+        ),
+        if (locked)
+          // Its own Overlay: the gate sits above the app's Navigator, and tooltips and ink need one.
+          Overlay(initialEntries: [OverlayEntry(builder: _lockScreen)]),
+      ],
+    );
+  }
+
+  Widget _lockScreen(BuildContext context) {
     final t = AppTokens.of(context);
     return Scaffold(
       body: SafeArea(

@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/app_state.dart';
 import '../logic/categorizer.dart';
 import '../models/models.dart';
+import 'categories_screen.dart';
 import 'import_flow.dart';
 import 'txn_edit_screen.dart';
 import 'txn_sheet.dart';
@@ -134,8 +135,11 @@ class MoreScreen extends StatelessWidget {
                 GlassListTile(
                   icon: Icons.category_outlined,
                   color: t.success,
-                  title: 'Add a category',
-                  onTap: () => _addCategory(context, s),
+                  title: 'Categories',
+                  subtitle: s.hiddenCategories.isEmpty
+                      ? 'Add, rename, recolour or delete categories'
+                      : '${s.categories.length} categories · ${s.hiddenCategories.length} hidden',
+                  onTap: () => _push(context, const CategoriesPage()),
                 ),
               ],
             ),
@@ -286,81 +290,6 @@ Future<bool> confirmDestructive(
     },
   );
   return ok ?? false;
-}
-
-Future<void> _addCategory(BuildContext context, AppState s) async {
-  final ctl = TextEditingController();
-  var color = AppTokens.categoryPalette.first;
-  var icon = 'category';
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (c) => StatefulBuilder(
-      builder: (c, setS) {
-        final t = AppTokens.of(c);
-        return AlertDialog(
-          title: const Text('New category'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: ctl,
-                  autofocus: true,
-                  decoration: const InputDecoration(hintText: 'Name'),
-                ),
-                const SizedBox(height: AppTokens.s4),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final col in AppTokens.categoryPalette)
-                      Semantics(
-                        button: true,
-                        selected: color == col,
-                        label: 'Colour',
-                        child: GestureDetector(
-                          onTap: () => setS(() => color = col),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: t.categoryColor(col),
-                              border: Border.all(
-                                color: color == col ? t.textHi : t.border,
-                                width: color == col ? 2.5 : 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppTokens.s4),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    for (final e in categoryIcons.entries)
-                      IconButton(
-                        isSelected: icon == e.key,
-                        icon: Icon(e.value, color: icon == e.key ? t.categoryColor(color) : t.textMid),
-                        onPressed: () => setS(() => icon = e.key),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
-          ],
-        );
-      },
-    ),
-  );
-  if (ok == true && ctl.text.trim().isNotEmpty) await s.addCategory(ctl.text.trim(), color, icon);
 }
 
 class TagsPage extends StatelessWidget {

@@ -107,6 +107,12 @@ class Txn {
   bool manual; // category/kind set by the user for this transaction
   TxnSource source;
   bool edited; // amount/date/payee/note changed by the user
+
+  /// Position of the statement row this payment came from: rows of one import count up in statement order
+  /// (oldest first) and each import continues after the largest value already stored. A merged payment keeps
+  /// the bank row's value. `null` for manual entries and for data saved before 2026-11-06.
+  int? seq;
+
   /// Other statement rows merged into this one (e.g. the POP UPI row of an SBI payment).
   final List<String> aliases;
 
@@ -130,6 +136,7 @@ class Txn {
     this.manual = false,
     this.source = TxnSource.bank,
     this.edited = false,
+    this.seq,
     List<String>? aliases,
     List<String>? seenIn,
   }) : aliases = aliases ?? [],
@@ -159,6 +166,7 @@ class Txn {
     'manual': manual,
     'src': source.name,
     'edited': edited,
+    'seq': seq,
     'aliases': aliases,
     'seen': seenIn,
   };
@@ -180,6 +188,10 @@ class Txn {
     manual: j['manual'] as bool? ?? false,
     source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
     edited: j['edited'] as bool? ?? false,
+    seq: switch (j['seq']) {
+      final int v => v,
+      _ => null,
+    },
     aliases: (j['aliases'] as List?)?.cast<String>().toList(),
     seenIn: (j['seen'] as List?)?.cast<String>().toList(),
   );

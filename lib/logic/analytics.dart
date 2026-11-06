@@ -461,3 +461,42 @@ double? monthToDateDelta(MonthSummary cur, MonthSummary prev, DateTime today) {
   if (p <= 0) return null;
   return (c - p) / p;
 }
+
+/// The latest statement balance of one bank account.
+class AccountBalance {
+  final String account;
+  final double balance;
+  final DateTime asOf;
+  const AccountBalance(this.account, this.balance, this.asOf);
+}
+
+/// For every bank account (not UPI-app or manual entries), the balance after its most recent statement row.
+/// On the latest day that is the row with the largest statement position ([Txn.seq]). Data saved before
+/// 2026-11-06 has no positions: then the running balance decides (the row whose balance is not the starting
+/// balance of another row that day), and among several such rows the one latest in [txns] order. Sorted by
+/// account name.
+List<AccountBalance> latestBalances(Iterable<Txn> txns) {
+  final byAccount = <String, List<Txn>>{};
+  for (final t in txns) {
+    if (t.source == TxnSource.bank && t.balance != null) byAccount.putIfAbsent(t.account, () => []).add(t);
+  }
+  final out = <AccountBalance>[];
+  for (final e in byAccount.entries) {
+    DateTime day(Txn t) => DateTime(t.date.year, t.date.month, t.date.day);
+    final last = e.value.map(day).reduce((a, b) => a.isAfter(b) ? a : b);
+    final sameDay = e.value.where((t) => day(t) == last).toList();
+    // balance before a row: undo its amount
+    double before(Txn t) => t.balance! + (t.isDebit ? t.amount : -t.amount);
+    final closing = sameDay
+        .where((t) => !sameDay.any((o) => !identical(o, t) && (before(o) - t.balance!).abs() < 0.005))
+        .toList();
+    final Txn pick;
+    if (sameDay.every((t) => t.seq != null)) {
+      pick = sameDay.reduce((a, b) => (b.seq ?? 0) > (a.seq ?? 0) ? b : a);
+    } else {
+      pick = closing.lastOrNull ?? sameDay.last;
+    }
+    out.add(AccountBalance(e.key, pick.balance!, last));
+  }
+  return out..sort((a, b) => a.account.compareTo(b.account));
+}
