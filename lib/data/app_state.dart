@@ -402,7 +402,10 @@ class AppState extends ChangeNotifier {
     var added = 0, dup = 0, unc = 0, merged = 0;
     final seenInFile = <String, int>{};
     final usedMatches = <Txn>{};
+    // statement positions continue after every stored one
+    var seq = txns.fold(-1, (m, t) => (t.seq ?? -1) > m ? t.seq ?? -1 : m) + 1;
     for (final row in r.rows) {
+      final rowSeq = seq++;
       final info = infoFor(row);
       final isDebit = row.debit > 0;
       final amount = isDebit ? row.debit : row.credit;
@@ -437,6 +440,7 @@ class AppState extends ChangeNotifier {
         category: category,
         kind: kind,
         source: source,
+        seq: rowSeq,
       );
       existing.add(id);
       final match = _findMatch(t, usedMatches);
@@ -480,6 +484,7 @@ class AppState extends ChangeNotifier {
         ..id = bank.id
         ..account = bank.account
         ..balance = bank.balance
+        ..seq = bank.seq
         ..narration = bank.narration
         ..source = TxnSource.bank
         ..payeeKey = bank.payeeKey;

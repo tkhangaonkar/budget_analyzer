@@ -470,10 +470,10 @@ class AccountBalance {
   const AccountBalance(this.account, this.balance, this.asOf);
 }
 
-/// For every bank account (not UPI-app or manual entries), the balance after its most recent statement row:
-/// on the latest day, the row whose balance is not the starting balance of another row that day (the running
-/// balance decides, so data saved before statement order was kept still works); when several qualify, the
-/// one latest in [txns] order, which keeps statement order within a day (`AppState.txns` does). Sorted by
+/// For every bank account (not UPI-app or manual entries), the balance after its most recent statement row.
+/// On the latest day that is the row with the largest statement position ([Txn.seq]). Data saved before
+/// 2026-11-06 has no positions: then the running balance decides (the row whose balance is not the starting
+/// balance of another row that day), and among several such rows the one latest in [txns] order. Sorted by
 /// account name.
 List<AccountBalance> latestBalances(Iterable<Txn> txns) {
   final byAccount = <String, List<Txn>>{};
@@ -490,7 +490,12 @@ List<AccountBalance> latestBalances(Iterable<Txn> txns) {
     final closing = sameDay
         .where((t) => !sameDay.any((o) => !identical(o, t) && (before(o) - t.balance!).abs() < 0.005))
         .toList();
-    final pick = closing.lastOrNull ?? sameDay.last;
+    final Txn pick;
+    if (sameDay.every((t) => t.seq != null)) {
+      pick = sameDay.reduce((a, b) => (b.seq ?? 0) > (a.seq ?? 0) ? b : a);
+    } else {
+      pick = closing.lastOrNull ?? sameDay.last;
+    }
     out.add(AccountBalance(e.key, pick.balance!, last));
   }
   return out..sort((a, b) => a.account.compareTo(b.account));

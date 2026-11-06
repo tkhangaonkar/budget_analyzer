@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'support/layout.dart';
+
 ParseResult parse(String f) => parseStatementWords(extractWords(File('test/fixtures/$f.pdf').readAsBytesSync()));
 
 Txn _bank(String acct, DateTime d, double amount, bool debit, double bal, {String id = ''}) => Txn(
@@ -114,6 +116,78 @@ void main() {
         expect(b.single.balance, 1430);
         expect(b.single.asOf, d);
       }
+    });
+
+    // Review of 4d025a6 (2026-11-06): a bank row merged into an app row imported earlier keeps the app row's
+    // list position, so list order is not statement order.
+    test('a bank row merged into an earlier app row: statement position decides', () async {
+      final file = File('${Directory.systemTemp.createTempSync('bal').path}/d.json');
+      final s = AppState();
+      await s.load(file: file);
+      final d = DateTime(2026, 11, 5);
+      await s.importParsed(
+        ParseResult(
+          [ParsedRow(d, 'received from RAVI', 0, 100, null, payee: 'RAVI', upiId: 'ravi@okicici')],
+          bankName: 'POP UPI',
+          kind: SourceKind.upiApp,
+        ),
+      );
+      final sbi = await s.importParsed(
+        ParseResult(
+          [
+            ParsedRow(DateTime(2026, 11, 4), 'UPI/DR/1/TEA/YESB/tea@ybl/UPI', 50, 0, 1000),
+            ParsedRow(d, 'UPI/DR/2/SHOP/YESB/shop@ybl/UPI', 100, 0, 900),
+            ParsedRow(d, 'UPI/CR/3/RAVI/ICIC/ravi@okicici/UPI', 0, 100, 1000),
+          ],
+          bankName: 'SBI',
+          accountHint: '1111',
+        ),
+      );
+      expect(sbi.merged, 1);
+      final b = latestBalances(s.txns);
+      expect(b.single.balance, 1000);
+      expect(b.single.asOf, d);
+      // statement positions survive a save/load round trip
+      final again = AppState();
+      await again.load(file: file);
+      expect(again.txns.map((t) => t.seq).toList(), s.txns.map((t) => t.seq).toList());
+      expect(again.txns.where((t) => t.source == TxnSource.bank).every((t) => t.seq != null), isTrue);
+      expect(latestBalances(again.txns).single.balance, 1000);
+    });
+
+    test('Txn seq: JSON round trip, and files without it load as null', () {
+      final t = _bank('SBI ••1', DateTime(2026, 11, 5), 10, true, 90)..seq = 42;
+      expect(Txn.fromJson(t.toJson()).seq, 42);
+      expect(Txn.fromJson(t.toJson()..remove('seq')).seq, isNull);
+      expect(Txn.fromJson(t.toJson()..['seq'] = 'x').seq, isNull);
+    });
+
+    test('newest-first statement, all on one day: the chronologically last row', () async {
+      final s = AppState();
+      await s.load(file: File('${Directory.systemTemp.createTempSync('bal').path}/d.json'));
+      final r = parseStatementWords(
+        layout(
+          const [40, 120, 330, 430],
+          [
+            ['05/10/2026', 'UPI lunch', '80.00', '1,100.00'],
+            ['05/10/2026', 'UPI salary', '1,000.00', '1,180.00'],
+            ['05/10/2026', 'UPI tea', '20.00', '180.00'],
+          ],
+        ),
+      );
+      await s.importParsed(ParseResult(r.rows, bankName: 'SBI', accountHint: '1111'));
+      expect(latestBalances(s.txns).single.balance, 1100);
+    });
+
+    test('old data without statement positions: the running balance decides', () {
+      final d = DateTime(2026, 11, 5);
+      final rows = [
+        _bank('SBI ••1', d, 20, true, 1430), // closing, listed first
+        _bank('SBI ••1', d, 50, true, 950),
+        _bank('SBI ••1', d, 500, false, 1450),
+      ];
+      expect(rows.every((t) => t.seq == null), isTrue);
+      expect(latestBalances(rows).single.balance, 1430);
     });
 
     test('one entry per account, sorted, negative balances kept', () {
