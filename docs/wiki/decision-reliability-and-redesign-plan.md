@@ -24,5 +24,10 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
 - On 2026-11-06 WP8 and WP9 (each independently reviewed, review fixes tkhangaonkar/budget_analyzer@e5530cd /
   tkhangaonkar/budget_analyzer@a0ae303) merged into ui-redesign at tkhangaonkar/budget_analyzer@01bdaae (WP8)
   and tkhangaonkar/budget_analyzer@bbaaa07 (WP9).
+- On 2026-11-06 WP10 (independently reviewed, review fixes tkhangaonkar/budget_analyzer@f3cd273) landed on
+  ui-redesign; as of tkhangaonkar/budget_analyzer@e107b9a WP8, WP9 and WP10 are all merged into ui-redesign.
+- On 2026-11-06 WP11 (README and screenshots) started on branch `wp11` from tkhangaonkar/budget_analyzer@e107b9a;
+  in progress. The screenshot set is rendered by `test/screenshots_test.dart` (`SHOTS=1`).
+- How lanes are run and reviewed: [agent-operations.md](agent-operations.md).
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).

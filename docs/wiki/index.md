@@ -38,6 +38,7 @@
 ## Operations
 
 - [release-and-signing.md](release-and-signing.md): how release APKs are built, versioned and signed.
-- [cloud-environment.md](cloud-environment.md): the "budget_analyzer" cloud environment and why APKs only come from CI.
+- [cloud-environment.md](cloud-environment.md): the "budget_analyzer" cloud environment, why APKs only come from CI, and the 2026-11-05 manual worktrees.
+- [agent-operations.md](agent-operations.md): 2026-11-06 usage-limit pause and the at-most-2-subagents policy; how every lane is reviewed and what a fix round takes; manual worktrees.
 - [weekly-check-up.md](weekly-check-up.md): the Monday scheduled check-up task and what it does.
 - [tooling-gate.md](tooling-gate.md): 2026-11-05 WP1 tooling gate: `tool/check.sh`, lints, PR check workflow, `build-apk.yml` paths-ignore.
