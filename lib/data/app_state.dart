@@ -149,6 +149,19 @@ class AppState extends ChangeNotifier {
 
   MonthSummary summary(Month m) => MonthSummary.build(m, visibleTxns);
 
+  /// Newest date first. Stable: payments of one day keep their statement order (oldest first), which
+  /// `latestBalances` uses to find a day's closing balance. `List.sort` alone is not stable.
+  void _sortTxns() {
+    final pos = Map<Txn, int>.identity();
+    for (final (i, t) in txns.indexed) {
+      pos[t] = i;
+    }
+    txns.sort((a, b) {
+      final c = b.date.compareTo(a.date);
+      return c != 0 ? c : (pos[a] ?? 0).compareTo(pos[b] ?? 0);
+    });
+  }
+
   // ---------- persistence ----------
   /// Loads the data file. Never throws. A file that cannot be read is moved aside to
   /// `budget_data.corrupt-<ts>.json` and the last good copy (`budget_data.json.bak`) is loaded instead
@@ -437,7 +450,7 @@ class AppState extends ChangeNotifier {
       txns.add(t);
       added++;
     }
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
     final dates = r.rows.map((e) => e.date).toList()..sort();
     return ImportSummary(
@@ -521,7 +534,7 @@ class AppState extends ChangeNotifier {
       source: TxnSource.manual,
     );
     txns.add(t);
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
     return t;
   }
@@ -559,7 +572,7 @@ class AppState extends ChangeNotifier {
         ..category = cat
         ..kind = k;
     }
-    txns.sort((a, b) => b.date.compareTo(a.date));
+    _sortTxns();
     await save();
   }
 

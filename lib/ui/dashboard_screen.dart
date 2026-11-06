@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
@@ -74,6 +75,10 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
             const SizedBox(height: AppTokens.s4),
             _SummaryRow(cur),
             gap,
+            if (latestBalances(s.visibleTxns) case final balances when balances.isNotEmpty) ...[
+              _BalanceCard(balances),
+              gap,
+            ],
             if (total != null) ...[
               GlassCard(
                 title: 'Monthly budget',
@@ -325,7 +330,69 @@ class _SeeAll extends StatelessWidget {
   }
 }
 
-/// Received and saved (or overspent) in one glass row.
+/// The latest statement balance of each bank account, with a total when there are several. Shown so the
+/// month's "Saved" figure is not mistaken for what is in the bank (owner report, 2026-11-06).
+class _BalanceCard extends StatelessWidget {
+  final List<AccountBalance> balances;
+  const _BalanceCard(this.balances);
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final df = DateFormat('d MMM yyyy');
+    final total = balances.fold(0.0, (a, b) => a + b.balance);
+    // the amount gets what it needs, up to half the row; the name and date wrap in the rest
+    Widget row(String name, String sub, double value, {bool strong = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            IconBadge(
+              icon: strong ? Icons.account_balance_wallet_outlined : Icons.account_balance_outlined,
+              color: t.primary,
+              size: 36,
+            ),
+            const SizedBox(width: AppTokens.s3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.title.copyWith(fontSize: 14)),
+                  Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.caption),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppTokens.s2),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  paymentMoney(value),
+                  style: t.amount.copyWith(fontSize: strong ? 16 : 14, color: value < 0 ? t.danger : null),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return GlassCard(
+      title: 'Account balance',
+      child: Column(
+        children: [
+          for (final b in balances) row(b.account, 'as of ${df.format(b.asOf)}', b.balance),
+          if (balances.length > 1) ...[
+            Divider(color: t.border, height: AppTokens.s4),
+            row('Total balance', '${balances.length} accounts', total, strong: true),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Received and saved (or overspent) in the month shown, in one glass row.
 class _SummaryRow extends StatelessWidget {
   final MonthSummary cur;
   const _SummaryRow(this.cur);
@@ -338,11 +405,12 @@ class _SummaryRow extends StatelessWidget {
       child: IntrinsicHeight(
         child: Row(
           children: [
-            Expanded(child: _Stat('Received', money(cur.income), t.success, Icons.south_west)),
+            Expanded(child: _Stat('Received in ${cur.month.short}', money(cur.income), t.success, Icons.south_west)),
             VerticalDivider(color: t.border, width: AppTokens.s6),
             Expanded(
               child: _Stat(
-                saved ? 'Saved' : 'Overspent',
+                // "in Nov": this month's income minus spending, not an account balance
+                '${saved ? 'Saved' : 'Overspent'} in ${cur.month.short}',
                 money(rupeeDiff(cur.income, cur.spent).abs()),
                 saved ? t.primary : t.danger,
                 saved ? Icons.savings_outlined : Icons.north_east,
@@ -371,7 +439,7 @@ class _Stat extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
+              Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.caption),
               const SizedBox(height: 2),
               FittedBox(
                 fit: BoxFit.scaleDown,
