@@ -111,6 +111,10 @@ class AppState extends ChangeNotifier {
   final Map<String, double> budgets = {}; // category id or '__total' -> monthly limit
   bool appLock = false;
 
+  /// Today's date and time for features that read the clock, such as voice drafts' "yesterday". Tests and
+  /// screenshots set a fixed clock so their results do not change from day to day. Not saved.
+  DateTime Function() clock = DateTime.now;
+
   /// The first-run welcome screen was finished or skipped. Saved as `onboarded`; a data file without
   /// the key comes from a build before the welcome screen, so its owner is not new.
   bool onboarded = false;

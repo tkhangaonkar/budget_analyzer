@@ -9,7 +9,7 @@ import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
-import '../logic/analytics.dart' show inr2, money;
+import '../logic/analytics.dart' show inr, inr2, paymentMoney, rupees;
 import '../models/models.dart' show SpendCategory, uncategorized;
 
 /// The element of [list] at [index], or null when [index] is out of range.
@@ -759,7 +759,8 @@ class PillNavBar extends StatelessWidget {
   }
 }
 
-/// A big thin amount with dimmed paise, and an optional change chip such as "▼ 12% vs Sep".
+/// A big thin amount with dimmed paise, and an optional change chip such as "▼ 12% vs Sep". Totals pass
+/// `paise: false` and show whole rupees ([rupees]), so they match the same total everywhere else.
 class HeroAmount extends StatelessWidget {
   final double value;
 
@@ -772,6 +773,9 @@ class HeroAmount extends StatelessWidget {
   /// For income a rise is good (green); for spending a fall is good (the default).
   final bool upIsGood;
   final String? label;
+
+  /// False for totals and summaries: whole rupees, no paise part.
+  final bool paise;
   const HeroAmount({
     super.key,
     required this.value,
@@ -779,6 +783,7 @@ class HeroAmount extends StatelessWidget {
     this.deltaLabel = '',
     this.upIsGood = false,
     this.label,
+    this.paise = true,
   });
 
   /// Splits a formatted amount into the rupee part and the paise part (with its dot).
@@ -792,7 +797,7 @@ class HeroAmount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final (rupees, paise) = split(value);
+    final (whole, cents) = paise ? split(value) : (inr.format(rupees(value)), '');
     final style = t.heroAmount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -802,14 +807,14 @@ class HeroAmount extends StatelessWidget {
         Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: rupees, style: style),
+              TextSpan(text: whole, style: style),
               TextSpan(
-                text: paise,
+                text: cents,
                 style: style.copyWith(color: style.color?.withValues(alpha: 0.4)),
               ),
             ],
           ),
-          semanticsLabel: '$rupees$paise',
+          semanticsLabel: '$whole$cents',
         ),
         if (delta != null && delta!.isFinite) ...[const SizedBox(height: 6), _chip(t, delta!)],
       ],
@@ -948,7 +953,7 @@ class MoneyText extends StatelessWidget {
     final t = AppTokens.of(context);
     final base = t.amount.merge(style);
     return Text(
-      '${credit ? '+' : '-'}${money(amount.abs())}',
+      '${credit ? '+' : '-'}${paymentMoney(amount.abs())}',
       style: base.copyWith(color: credit ? t.success : base.color),
     );
   }

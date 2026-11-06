@@ -86,7 +86,8 @@ ParseResult _monthEarlier(ParseResult r) {
 }
 
 Future<AppState> _state(WidgetTester tester, {required bool dark, bool data = true}) async {
-  final s = AppState();
+  // A fixed clock, so voice drafts read "yesterday" as 7 Oct on every run.
+  final s = AppState()..clock = () => DateTime(2026, 10, 8, 10);
   await tester.runAsync(() async {
     await s.load(file: File('${Directory.systemTemp.createTempSync('shots').path}/d.json'));
     await s.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);

@@ -136,7 +136,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     setState(() => _msgs.add(_Msg.user(t)));
     _input.clear();
     final s = context.read<AppState>();
-    final drafts = parseSpoken(t, categorizer: s.categorizer);
+    final drafts = parseSpoken(t, now: s.clock(), categorizer: s.categorizer);
     if (drafts.isEmpty) {
       _bot("I couldn't find an amount in that. Try something like \"spent 120 on lunch\".");
       return;

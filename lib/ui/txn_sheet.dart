@@ -309,7 +309,7 @@ class _TxnSheetState extends State<_TxnSheet> {
                     SelectableText(t.narration, style: tk.caption.copyWith(color: tk.textMid)),
                     if (t.balance != null) ...[
                       const SizedBox(height: AppTokens.s1),
-                      Text('Balance after: ${money(t.balance!)}', style: tk.caption.copyWith(color: tk.textMid)),
+                      Text('Balance after: ${paymentMoney(t.balance!)}', style: tk.caption.copyWith(color: tk.textMid)),
                     ],
                   ],
                 ),

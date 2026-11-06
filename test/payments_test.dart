@@ -5,6 +5,7 @@ import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/main.dart';
 import 'package:budget_analyzer/models/models.dart';
 import 'package:budget_analyzer/ui/theme.dart';
+import 'package:budget_analyzer/ui/transactions_screen.dart';
 import 'package:budget_analyzer/ui/txn_sheet.dart';
 import 'package:budget_analyzer/ui/txn_edit_screen.dart';
 import 'package:flutter/material.dart';
@@ -237,5 +238,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
+
+  // WP11: the floating Add button must not sit on a row's amount while the list scrolls.
+  testWidgets('the Add button hides while scrolling down and comes back on scroll up and at the end', (tester) async {
+    _phone(tester);
+    final s = await _state(tester, (s) async {
+      final now = DateTime.now();
+      for (var i = 0; i < 30; i++) {
+        await s.addManual(
+          date: DateTime(now.year, now.month, 1 + i % 20),
+          amount: 10.0 + i,
+          isDebit: true,
+          payee: 'Shop $i',
+        );
+      }
+    });
+    await _openPayments(tester, s);
+    bool visible() => tester.state<HomeShellState>(find.byType(HomeShell)).fabVisible;
+    double scale() => tester
+        .widget<AnimatedScale>(find.ancestor(of: find.byTooltip('Add'), matching: find.byType(AnimatedScale)))
+        .scale;
+    expect(visible(), isTrue);
+    expect(scale(), 1);
+
+    final list = find.byType(ListView);
+    await tester.drag(list, const Offset(0, -300)); // scroll down
+    await tester.pumpAndSettle();
+    expect(visible(), isFalse);
+    expect(scale(), 0);
+    expect(
+      tester
+          .widget<IgnorePointer>(find.ancestor(of: find.byTooltip('Add'), matching: find.byType(IgnorePointer)).first)
+          .ignoring,
+      isTrue,
+    );
+
+    await tester.drag(list, const Offset(0, 100)); // scroll up
+    await tester.pumpAndSettle();
+    expect(visible(), isTrue);
+
+    // Down to the end: hidden on the way, shown again once the list rests at its end.
+    final pos = tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
+    for (var i = 0; i < 20 && pos.extentAfter > 0; i++) {
+      await tester.drag(list, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      if (pos.extentAfter > 0) expect(visible(), isFalse);
+    }
+    expect(pos.extentAfter, 0);
+    expect(visible(), isTrue);
+    expect(scale(), 1);
+    final lastRow = tester.getRect(find.byType(TxnTile).last);
+    expect(lastRow.bottom, lessThanOrEqualTo(tester.getRect(find.byTooltip('Add')).top));
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
@@ -164,14 +165,35 @@ class HomeShellState extends State<HomeShell> {
   int index = 0;
   final txKey = GlobalKey<TransactionsScreenState>();
 
+  /// Whether the Payments Add button shows. It hides while the list scrolls down, so it never sits on top
+  /// of a row's amount, and comes back on scroll up or when the list rests at its end (above the padding).
+  bool fabVisible = true;
+
+  bool _onScroll(UserScrollNotification n) {
+    if (index != 1 || n.metrics.axis != Axis.vertical) return false;
+    final show = switch (n.direction) {
+      ScrollDirection.reverse => false,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => fabVisible || n.metrics.extentAfter == 0,
+    };
+    if (show != fabVisible) setState(() => fabVisible = show);
+    return false;
+  }
+
   void openTransactions({String? category, bool uncategorizedOnly = false}) {
-    setState(() => index = 1);
+    setState(() {
+      index = 1;
+      fabVisible = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => txKey.currentState?.applyFilter(category: category, uncategorizedOnly: uncategorizedOnly),
     );
   }
 
-  void go(int i) => setState(() => index = i);
+  void go(int i) => setState(() {
+    index = i;
+    fabVisible = true;
+  });
 
   static const _nav = [
     PillNavItem(Icons.space_dashboard_outlined, 'Dashboard'),
@@ -209,22 +231,38 @@ class HomeShellState extends State<HomeShell> {
       body: Builder(
         builder: (context) {
           final navGap = MediaQuery.paddingOf(context).bottom;
-          return IndexedStack(
-            index: index,
-            children: [
-              for (final (i, p) in pages.indexed)
-                i == 0 || i == 4
-                    ? p
-                    : Padding(
-                        padding: EdgeInsets.only(bottom: navGap),
-                        child: MediaQuery.removePadding(context: context, removeBottom: true, child: p),
-                      ),
-            ],
+          return NotificationListener<UserScrollNotification>(
+            onNotification: _onScroll,
+            child: IndexedStack(
+              index: index,
+              children: [
+                for (final (i, p) in pages.indexed)
+                  i == 0 || i == 4
+                      ? p
+                      : Padding(
+                          padding: EdgeInsets.only(bottom: navGap),
+                          child: MediaQuery.removePadding(context: context, removeBottom: true, child: p),
+                        ),
+              ],
+            ),
           );
         },
       ),
       floatingActionButton: index == 1
-          ? GradientIconButton(icon: Icons.add, tooltip: 'Add', onPressed: () => showAddMenu(context))
+          ? IgnorePointer(
+              ignoring: !fabVisible,
+              child: AnimatedSlide(
+                offset: fabVisible ? Offset.zero : const Offset(0, 0.5),
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                child: AnimatedScale(
+                  scale: fabVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  child: GradientIconButton(icon: Icons.add, tooltip: 'Add', onPressed: () => showAddMenu(context)),
+                ),
+              ),
+            )
           : null,
       bottomNavigationBar: PillNavBar(items: _nav, selectedIndex: index, onSelected: go),
     );

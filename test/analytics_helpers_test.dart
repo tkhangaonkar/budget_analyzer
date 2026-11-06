@@ -1,4 +1,5 @@
-// WP6 analytics helpers (docs/PLAN.md B1): categoryTrend and monthToDateDelta.
+// WP6 analytics helpers (docs/PLAN.md B1): categoryTrend and monthToDateDelta; WP11 money rounding and the
+// savings insight tone.
 import 'package:budget_analyzer/logic/analytics.dart';
 import 'package:budget_analyzer/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,56 @@ void main() {
       final nov = sum(const Month(2026, 11), [_t(DateTime(2026, 11, 30), 100)]);
       expect(monthToDateDelta(dec, nov, DateTime(2026, 12, 31)), closeTo(0, 1e-9));
       expect(monthToDateDelta(dec, sum(const Month(2026, 11), const []), DateTime(2026, 12, 31)), isNull);
+    });
+  });
+
+  group('money rounding (WP11)', () {
+    test('totals are whole rupees, half away from zero', () {
+      expect(money(21681.5), '₹21,682');
+      expect(money(45.5), '₹46');
+      expect(money(0.4), '₹0');
+      expect(rupees(-2.5), -3);
+    });
+
+    test('a difference adds up with the rounded parts it is shown next to', () {
+      // "₹21,682 of ₹30,000" and "₹8,318 left", never ₹8,319.
+      expect(money(rupeeDiff(30000, 21681.5)), '₹8,318');
+      expect(rupees(21681.5) + rupeeDiff(30000, 21681.5), 30000);
+      expect(money(rupeeDiff(45400, 21681.5)), '₹23,718');
+    });
+
+    test('one payment keeps its paise', () {
+      expect(paymentMoney(1250.5), '₹1,250.50');
+      expect(paymentMoney(199), '₹199');
+    });
+  });
+
+  group('savings insight tone (WP11)', () {
+    List<Insight> insights(double sep, double oct) => buildInsights(
+      cur: MonthSummary.build(const Month(2026, 10), [_t(DateTime(2026, 10, 3), oct, cat: 'invest')]),
+      prev: MonthSummary.build(const Month(2026, 9), [_t(DateTime(2026, 9, 3), sep, cat: 'invest')]),
+      budgets: const {},
+      categoryNames: const {'invest': 'Savings & Investments', 'food': 'Food'},
+      recurring: const [],
+      today: DateTime(2026, 11, 6),
+    );
+    Insight byTitle(List<Insight> l, String start) => l.firstWhere((i) => i.title.startsWith(start));
+
+    test('investing less is a warning, investing more is good', () {
+      expect(byTitle(insights(4000, 2000), 'Savings & Investments down').level, InsightLevel.warn);
+      expect(byTitle(insights(2000, 4000), 'Savings & Investments up').level, InsightLevel.good);
+    });
+
+    test('other categories keep the spending tone', () {
+      final l = buildInsights(
+        cur: MonthSummary.build(const Month(2026, 10), [_t(DateTime(2026, 10, 3), 2000)]),
+        prev: MonthSummary.build(const Month(2026, 9), [_t(DateTime(2026, 9, 3), 4000)]),
+        budgets: const {},
+        categoryNames: const {'food': 'Food'},
+        recurring: const [],
+        today: DateTime(2026, 11, 6),
+      );
+      expect(byTitle(l, 'Food down').level, InsightLevel.good);
     });
   });
 }

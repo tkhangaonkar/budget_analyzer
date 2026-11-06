@@ -330,4 +330,19 @@ void main() {
       if (_shots) await expectLater(find.byType(BudgetApp), matchesGoldenFile('shots/voice_$theme.png'));
     });
   }
+
+  // WP11: voice drafts read "yesterday" from AppState.clock, so tests and screenshots do not depend on the day.
+  testWidgets('voice drafts date from the app clock', (tester) async {
+    _phone(tester);
+    final (s, _) = await _state(tester);
+    s.clock = () => DateTime(2026, 10, 8, 10);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
+    await tester.pumpAndSettle();
+    await _openVoice(tester);
+    await _say(tester, 'tea 20 yesterday');
+    expect(find.textContaining('7 Oct'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await _waitFor(tester, () => find.text('Saved').evaluate().isNotEmpty);
+    expect(s.txns.single.date, DateTime(2026, 10, 7));
+  });
 }

@@ -169,7 +169,8 @@ class _TotalHero extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: HeroAmount(
                   label: over ? 'Over budget in ${month.label}' : 'Left to spend in ${month.label}',
-                  value: left.abs(),
+                  value: rupeeDiff(total, used).abs(),
+                  paise: false,
                 ),
               ),
             ),
@@ -195,7 +196,7 @@ class _TotalHero extends StatelessWidget {
           children: [
             Text('${money(used)} of ${money(total)} · $pct%', style: mid),
             if (over)
-              Text('Over by ${money(-left)}', style: t.caption.copyWith(color: t.danger))
+              Text('Over by ${money(rupeeDiff(used, total))}', style: t.caption.copyWith(color: t.danger))
             else if (daysLeft > 0)
               Text('${money(left / daysLeft)}/day · $daysLeft day${daysLeft == 1 ? '' : 's'} left', style: mid),
           ],
@@ -266,8 +267,8 @@ class _BudgetRow extends StatelessWidget {
     final subtitle = l == null
         ? (average > 0 ? 'No limit · avg ${money(average)}/mo' : 'No limit')
         : over
-        ? 'Over by ${money(spent - l)}'
-        : '${money(l - spent)} left';
+        ? 'Over by ${money(rupeeDiff(spent, l))}'
+        : '${money(rupeeDiff(l, spent))} left';
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTokens.rSm),

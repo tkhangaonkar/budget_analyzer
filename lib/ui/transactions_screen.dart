@@ -300,7 +300,7 @@ class TxnTile extends StatelessWidget {
       subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: tk.caption),
       // Own transfers are not spending or income, so their amount is muted.
       trailing: t.kind == TxnKind.transfer
-          ? Text('${t.isDebit ? '-' : '+'}${money(t.amount)}', style: amountStyle.copyWith(color: tk.textLo))
+          ? Text('${t.isDebit ? '-' : '+'}${paymentMoney(t.amount)}', style: amountStyle.copyWith(color: tk.textLo))
           : MoneyText(t.amount, credit: !t.isDebit, style: amountStyle),
       onTap: () => showTxnSheet(context, t),
     );

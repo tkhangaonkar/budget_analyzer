@@ -65,6 +65,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
             HeroAmount(
               label: 'Spent in ${m.label}',
               value: cur.spent,
+              paise: false,
               delta: prev == null ? null : monthToDateDelta(cur, prev, DateTime.now()),
               deltaLabel: 'vs ${m.prev.short}',
             ),
@@ -342,7 +343,7 @@ class _SummaryRow extends StatelessWidget {
             Expanded(
               child: _Stat(
                 saved ? 'Saved' : 'Overspent',
-                money(cur.net.abs()),
+                money(rupeeDiff(cur.income, cur.spent).abs()),
                 saved ? t.primary : t.danger,
                 saved ? Icons.savings_outlined : Icons.north_east,
               ),

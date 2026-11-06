@@ -6,7 +6,20 @@ import '../models/models.dart';
 
 final inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 final inr2 = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
-String money(double v) => v.abs() < 100 && v != v.roundToDouble() ? inr2.format(v) : inr.format(v);
+
+/// The one rounding rule for totals, summaries and insights: whole rupees, half away from zero (₹21,681.50 is
+/// ₹21,682 everywhere it appears).
+int rupees(double v) => v.round();
+
+/// A total, summary or insight amount in whole rupees.
+String money(double v) => inr.format(rupees(v));
+
+/// [a] minus [b] in whole rupees, from the rounded values, so "spent" plus "left" adds up to the budget
+/// (₹30,000 − ₹21,681.50 is ₹8,318, next to "₹21,682 of ₹30,000").
+double rupeeDiff(double a, double b) => (rupees(a) - rupees(b)).toDouble();
+
+/// One payment's own amount: paise are shown when it has any.
+String paymentMoney(double v) => v == v.roundToDouble() ? inr.format(v) : inr2.format(v);
 
 class Month implements Comparable<Month> {
   final int year, month;
@@ -179,7 +192,7 @@ List<Insight> buildInsights({
       out.add(
         Insight(
           InsightLevel.bad,
-          'Over your monthly budget by ${money(cur.spent - totalBudget)}',
+          'Over your monthly budget by ${money(rupeeDiff(cur.spent, totalBudget))}',
           'Spent ${money(cur.spent)} of ${money(totalBudget)}.',
         ),
       );
@@ -200,7 +213,7 @@ List<Insight> buildInsights({
         Insight(
           InsightLevel.good,
           'Stayed within budget 🎉',
-          'Spent ${(pct * 100).round()}% of your ${money(totalBudget)} budget – saved ${money(totalBudget - cur.spent)}.',
+          'Spent ${(pct * 100).round()}% of your ${money(totalBudget)} budget – saved ${money(rupeeDiff(totalBudget, cur.spent))}.',
         ),
       );
     }
@@ -213,7 +226,7 @@ List<Insight> buildInsights({
       out.add(
         Insight(
           InsightLevel.bad,
-          '${name(e.key)}: over budget by ${money(s - e.value)}',
+          '${name(e.key)}: over budget by ${money(rupeeDiff(s, e.value))}',
           '${money(s)} spent against a limit of ${money(e.value)}.',
         ),
       );
@@ -222,7 +235,7 @@ List<Insight> buildInsights({
         Insight(
           InsightLevel.warn,
           '${name(e.key)}: ${(pct * 100).round()}% of budget used',
-          '${money(e.value - s)} left for ${cur.month.days - elapsed} more days.',
+          '${money(rupeeDiff(e.value, s))} left for ${cur.month.days - elapsed} more days.',
         ),
       );
     }
@@ -255,10 +268,12 @@ List<Insight> buildInsights({
     changes.sort((a, b) => (b.$2 - b.$3).abs().compareTo((a.$2 - a.$3).abs()));
     for (final ch in changes.take(3)) {
       final up = ch.$2 > ch.$3;
+      // Putting more into savings is good news and putting in less is the warning, unlike every other category.
+      final good = ch.$1 == 'invest' ? up : !up;
       final pct = ((ch.$2 - ch.$3) / ch.$3 * 100).abs().round();
       out.add(
         Insight(
-          up ? InsightLevel.warn : InsightLevel.good,
+          good ? InsightLevel.good : InsightLevel.warn,
           '${name(ch.$1)} ${up ? 'up' : 'down'} $pct% vs ${prev.month.short}',
           '${isCurrent ? 'Projected ' : ''}${money(ch.$2)} vs ${money(ch.$3)} last month.',
         ),
@@ -323,7 +338,7 @@ List<Insight> buildInsights({
         Insight(
           InsightLevel.good,
           'You saved ${(rate * 100).round()}% of what came in',
-          '${money(cur.net)} left over this month.',
+          '${money(rupeeDiff(cur.income, cur.spent))} left over this month.',
         ),
       );
     } else {
