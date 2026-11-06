@@ -38,7 +38,8 @@ Future<AppState> _fixtureState(WidgetTester tester, {bool data = true}) async {
 }
 
 void main() {
-  // WP7 screenshots for docs/screenshots/: the Dashboard in both themes (phone size, plus a tall render to
+  // SHOTS=1 renders to test/shots/ (gitignored) for review; the README set comes from test/screenshots_test.dart.
+  // WP7 renders: the Dashboard in both themes (phone size, plus a tall render to
   // check every section), the welcome screen and the empty Dashboard.
   final shots = Platform.environment['SHOTS'] == '1';
   for (final dark in [true, false]) {
