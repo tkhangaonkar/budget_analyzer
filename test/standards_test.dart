@@ -18,12 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// import_flow.dart. WP7 removed dashboard_screen.dart, common.dart and lib/models/models.dart (category
 /// colours moved to `AppTokens.builtinCategoryColors`, read with `AppTokens.catColor`).
 /// The list must end empty.
-const notYetMigrated = {
-  'lib/ui/import_flow.dart',
-  'lib/ui/insights_screen.dart',
-  'lib/ui/more_screen.dart',
-  'lib/ui/voice_screen.dart',
-};
+const notYetMigrated = {'lib/ui/import_flow.dart', 'lib/ui/more_screen.dart', 'lib/ui/voice_screen.dart'};
 
 class _Code {
   var depth = 0; // open braces inside a `${...}` interpolation

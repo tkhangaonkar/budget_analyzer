@@ -225,8 +225,10 @@ class BudgetBar extends StatelessWidget {
       value: '${(pct * 100).round()}%',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppTokens.rPill),
+        // Full width even under loose constraints, so the track shows behind a partial fill.
         child: SizedBox(
           height: height,
+          width: double.infinity,
           child: Stack(
             children: [
               Positioned.fill(child: ColoredBox(color: t.surfaceRaised)),

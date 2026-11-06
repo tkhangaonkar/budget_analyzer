@@ -1070,3 +1070,60 @@ class FilterPill extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// WP9 additions (Budgets and Insights). Shared, so other screens may use them too.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The title row at the top of a tab screen that has no app bar, with an optional [trailing] action.
+class ScreenHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const ScreenHeader({super.key, required this.title, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTokens.s2, bottom: AppTokens.s1),
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(title, style: t.title.copyWith(fontSize: 22), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A tiny tinted label such as "NEW" next to a row title.
+class TagPill extends StatelessWidget {
+  final String text;
+  final Color color;
+  const TagPill(this.text, {super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: t.isDark ? 0.18 : 0.14),
+        borderRadius: BorderRadius.circular(AppTokens.rPill),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: color),
+      ),
+    );
+  }
+}

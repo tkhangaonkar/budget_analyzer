@@ -156,5 +156,36 @@ On 2026-11-06 an independent review of `wp8` asked for two fixes, made in the co
 - The edit screen's date picker had `firstDate` 2015, which fails an assert for a payment dated earlier. It
   now starts at the payment's date when that is before 2015 (tested with a 2012 payment).
 
+## WP9: Budgets and Insights (2026-11-05)
+
+Implementation in tkhangaonkar/budget_analyzer@2340746 on branch `wp9`. As of that commit:
+
+- Budgets: `ScreenHeader`, `MonthBar`, then a `HeroAmount` "Left to spend in <month>" (or "Over budget in")
+  with an Edit pill, a gradient `BudgetBar`, "spent of total · %" and, for the current month, a per-day pace.
+  Without a total, a glass card with a "Set total budget" `GradientButton`. Categories with a limit sit in a
+  "Category budgets" card with slim bars; the rest in "No limit yet" (avg per month, "Set limit"). Editing is a
+  bottom sheet: large amount field, a "Suggested … · 10% below average" pill, `GradientButton` Save, red
+  Remove, Cancel. Invalid input keeps the sheet open.
+- Insights: all insights in one glass card (`InsightTile` badges); category trend rows with badge, earlier
+  months in grey, a 6-month `Sparkline` and this month's amount, plus a Total row; repeating payments with a
+  `TagPill` "NEW" and the monthly total. Values are read with `safeIndex`/`?.`.
+- Both screens pad their list by the bottom inset plus 24, so they clear the floating nav whether or not the
+  shell keeps wrapping them.
+- New in `theme.dart` (WP9 section at the end): `ScreenHeader` and `TagPill`. `BudgetBar` (`common.dart`) now
+  takes the full width: under loose constraints it used to shrink to its fill and hide the track (seen in the
+  first render of the category rows).
+- `insights_screen.dart` left `notYetMigrated` (`budgets_screen.dart` was already clean).
+- Tests and screenshots: `test/budgets_insights_test.dart` imports SBI+POP plus a copy shifted one month back
+  (every third row dropped) so trends and repeating payments show. `SHOTS=1 flutter test --update-goldens
+  test/budgets_insights_test.dart` writes `docs/screenshots/budgets_dark.png`, `insights_dark.png`,
+  `insights_light.png`. The fixture's "Stayed within budget 🎉" shows a box in goldens (no emoji font in tests).
+
+- Review fixes (2026-11-06): the Budgets hero counts a negative net spend (refunds above spending) as ₹0
+  for the amount left, the percentage and the bar. The hero amount sits in a `FittedBox` (scaleDown), so a
+  7-digit amount at 1.5× text shrinks instead of wrapping mid-number. The "spent of total · %" and pace
+  texts are in a `Wrap` rather than an ellipsized row. The edit sheet rejects 0 with "Use Remove to clear the
+  limit" (`setBudget(0)` removes a limit) and shows "Enter an amount" for invalid input. Tests are in
+  `test/budgets_insights_test.dart`; all three fail without the fix.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
