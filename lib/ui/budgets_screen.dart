@@ -63,7 +63,10 @@ class _BudgetsScreenState extends State<BudgetsScreen> with MonthSelection {
     final m = currentMonth(s);
     final cur = s.summary(m);
     final total = s.budgets[totalBudgetKey];
-    final cats = s.categories.where((c) => c.id != uncategorized && c.id != 'salary').toList()
+    // A hidden category shows only while it has a limit or spending this month.
+    bool shown(SpendCategory c) =>
+        !s.hiddenCategories.contains(c.id) || s.budgets.containsKey(c.id) || (cur.byCategory[c.id] ?? 0) != 0;
+    final cats = s.categories.where((c) => c.id != uncategorized && c.id != 'salary' && shown(c)).toList()
       ..sort((a, b) => (cur.byCategory[b.id] ?? 0).compareTo(cur.byCategory[a.id] ?? 0));
     final limited = cats.where((c) => s.budgets.containsKey(c.id)).toList();
     final open = cats.where((c) => !s.budgets.containsKey(c.id)).toList();

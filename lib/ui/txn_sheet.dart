@@ -9,8 +9,23 @@ import 'txn_edit_screen.dart';
 import 'theme.dart';
 
 /// A grid of category badges in a sheet. Returns the category id, or '' for "All categories" (only
-/// offered when [allowClear]). [selected] is ringed and ticked.
-Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear = false, String? selected}) {
+/// offered when [allowClear]). [selected] is ringed and ticked. Hidden categories are left out unless
+/// [includeHidden] (filters over existing payments) or one is [selected]; [exclude] ids are never offered.
+Future<String?> pickCategory(
+  BuildContext context,
+  AppState s, {
+  bool allowClear = false,
+  String? selected,
+  bool includeHidden = false,
+  Set<String> exclude = const {},
+}) {
+  final cats = [
+    for (final c
+        in includeHidden
+            ? s.categories
+            : s.categories.where((c) => c.id == selected || !s.hiddenCategories.contains(c.id)))
+      if (!exclude.contains(c.id)) c,
+  ];
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -47,7 +62,7 @@ Future<String?> pickCategory(BuildContext context, AppState s, {bool allowClear 
                       selected: selected == null,
                       onTap: () => Navigator.pop(c, ''),
                     ),
-                  for (final cat in s.categories)
+                  for (final cat in cats)
                     _CategoryCell(
                       icon: cat.iconData,
                       color: t.catColor(cat),

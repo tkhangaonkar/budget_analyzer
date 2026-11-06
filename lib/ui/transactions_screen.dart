@@ -130,7 +130,13 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
                     selected: cat != null,
                     trailing: const Icon(Icons.expand_more),
                     onTap: () async {
-                      final c = await pickCategory(context, s, allowClear: true, selected: _category);
+                      final c = await pickCategory(
+                        context,
+                        s,
+                        allowClear: true,
+                        selected: _category,
+                        includeHidden: true,
+                      );
                       if (c != null) setState(() => _category = c.isEmpty ? null : c);
                     },
                   ),
