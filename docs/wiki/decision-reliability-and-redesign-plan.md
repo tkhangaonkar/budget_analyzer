@@ -28,6 +28,8 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
   ui-redesign; as of tkhangaonkar/budget_analyzer@e107b9a WP8, WP9 and WP10 are all merged into ui-redesign.
 - On 2026-11-06 WP11 (README and screenshots) started on branch `wp11` from tkhangaonkar/budget_analyzer@e107b9a;
   in progress. The screenshot set is rendered by `test/screenshots_test.dart` (`SHOTS=1`).
+- On 2026-11-06 the final whole-PR review of WP11 asked for one polish round, done in
+  tkhangaonkar/budget_analyzer@c4a9b48; see [design-system.md](design-system.md).
 - How lanes are run and reviewed: [agent-operations.md](agent-operations.md).
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).

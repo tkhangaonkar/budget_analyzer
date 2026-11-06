@@ -234,5 +234,27 @@ tkhangaonkar/budget_analyzer@f3cd273 on `wp10`. Each has a test in `test/more_vo
   `GradientButton` gained `glow` (default true), off for the small Save; the mic glow is centred (no offset).
 - `ImportDebugScreen` builds lines lazily with `ListView.builder` (a 5000-line test builds under 300 rows).
 
+## WP11 polish (2026-11-06)
+
+On 2026-11-06, after the final whole-PR review of the screenshots, tkhangaonkar/budget_analyzer@c4a9b48 (branch `wp11`)
+changed the following; "before" means as of tkhangaonkar/budget_analyzer@8164453.
+
+- **One rounding rule for money.** Totals, summaries and insights show whole rupees, rounded half away from zero,
+  through `rupees()` and `money()` in `lib/logic/analytics.dart`. A difference such as "left" or "saved" uses
+  `rupeeDiff(a, b)`, which subtracts the rounded values, so "₹21,682 of ₹30,000" sits next to "₹8,318 left" and
+  never ₹8,319. Only one payment's own amount keeps its paise (`paymentMoney`: rows, the sheet, voice drafts).
+  `HeroAmount` takes `paise: false` for totals (Dashboard spent, Budgets left), so ₹21,681.50 reads ₹21,682
+  everywhere. Before this, the Dashboard hero showed ₹21,681.50 and Insights "saved ₹8,319".
+- **Savings tone.** In the month-over-month category insights, `invest` (Savings & Investments) is the
+  exception: more is good, less is a warning. Before this, investing less got a green thumbs-up.
+- **Payments Add button.** The shell hides it (`AnimatedSlide` + `AnimatedScale`, pointer ignored) while the
+  Payments list scrolls down and shows it on scroll up, when the list rests at its end (the 88px bottom padding
+  keeps the last row clear) and on a tab change. At the top of the list it can still sit over a row's amount.
+- **Clock.** `AppState.clock` (not saved, `DateTime.now` by default) is what voice drafts use for "yesterday";
+  tests and `test/screenshots_test.dart` set a fixed clock so `voice_dark.png` is the same on every run. Other
+  screens still read `DateTime.now()`.
+- Tests: `test/analytics_helpers_test.dart` (rounding, savings tone), `test/payments_test.dart` (Add button
+  hide/show), `test/more_voice_import_test.dart` (voice clock).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
