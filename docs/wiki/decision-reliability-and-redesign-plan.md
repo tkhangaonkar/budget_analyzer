@@ -30,6 +30,8 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
   in progress. The screenshot set is rendered by `test/screenshots_test.dart` (`SHOTS=1`).
 - On 2026-11-06 the final whole-PR review of WP11 asked for one polish round, done in
   tkhangaonkar/budget_analyzer@c4a9b48; see [design-system.md](design-system.md).
+- On 2026-11-06 the owner reported 4 issues on v1.0.5; fixed on fix-import-balance and fix-lock-categories,
+  each independently reviewed, and combined on fixes-v1.0.6. See [release-v1.0.6.md](release-v1.0.6.md).
 - How lanes are run and reviewed: [agent-operations.md](agent-operations.md).
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).
