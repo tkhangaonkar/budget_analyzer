@@ -23,5 +23,12 @@ Source: WP4 reviews on branch `wp-lane-b`, 2026-11-05 (coordinator messages rela
   required findings; optional nits wait for a separate change backed by the corpus tests. Independent reviewers
   caught a data-loss bug in lane A (`.bak` overwritten after a corrupt load, fixed in
   tkhangaonkar/budget_analyzer@1771a79): keep a separate reviewer for every lane.
+- Lesson recorded on 2026-11-06 (separator glyphs): a PDF can draw an ordinary character with a glyph whose
+  ToUnicode entry is another code point. The owner's POP UPI export gave U+0000 for the date "/" and U+2236 for the
+  time ":", and v1.0.5 found no rows. Fixed in tkhangaonkar/budget_analyzer@71f9f22. When an import finds
+  nothing, dump the code points of the date-column words first; the debug screen shows such characters as "?".
+  Accept odd separators narrowly (same character twice, four-digit year, never ":", ",", "+", "@" or "₹") so
+  times such as `12:05:26`, amounts and VPAs still do not read as dates. The `dates` table in
+  `test/parser_corpus_test.dart` holds the accepted and rejected forms.
 - Related: [voice-input.md](voice-input.md), [sbi-statements.md](sbi-statements.md),
   [pop-upi-statements.md](pop-upi-statements.md).

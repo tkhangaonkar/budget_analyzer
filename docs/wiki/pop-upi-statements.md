@@ -24,4 +24,15 @@ Source: owner conversation, 2026-11-04, unless noted.
     [parser-regressions.md](parser-regressions.md).
 - On 2026-11-05, tkhangaonkar/budget_analyzer@59ab6b7 stopped generic shop words ("store", "pvt", ...) from
   counting as a shared payee name in the merge score; see [categorizer-and-merge.md](categorizer-and-merge.md).
+- On 2026-11-06 the owner reported that importing a real POP UPI statement in v1.0.5 said "No transactions found".
+  That export (Skia/PDF) maps the "/" glyph of its dates to U+0000 in the font's ToUnicode CMap, and the ":" of
+  times to U+2236 (RATIO), so dates read as `05?11?2026` and no row had a date. Its rows are single lines (date,
+  time, payer VPA, payee VPA, name, ₹ amount, type, status, remarks) with names and VPAs cut with "…".
+  As of tkhangaonkar/budget_analyzer@71f9f22 (branch `fix-import-balance`), `parseDate` accepts one odd
+  separator character (not a letter, digit, space, ":", U+2236, ",", "+", "@" or "₹"; both separators the same;
+  four-digit year), times accept U+2236, and the owner's statement imports all its rows. The "Date Range" line
+  sits above the table header and is not read as a row. Synthetic fixture: `test/fixtures/pop_upi_nul_sep.pdf`
+  from `tool/fixtures/make_pop_odd_separator.py` (fake names and VPAs); tests in
+  `test/pop_odd_separator_test.dart`, including a local-only test against the owner's file that is skipped
+  where the file is absent. The owner's PDF is never committed. See [parser-regressions.md](parser-regressions.md).
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).

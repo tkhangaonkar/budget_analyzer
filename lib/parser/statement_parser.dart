@@ -92,6 +92,14 @@ final _dateRe = RegExp(r'^(\d{1,2})[\/\-\.](\d{1,2}|[A-Za-z]{3,9})[\/\-\.,]?(\d{
 final _isoDateRe = RegExp(r'^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$');
 final _dmyWordsRe = RegExp(r'^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})[,\s]+(\d{2,4})$');
 final _mdyWordsRe = RegExp(r'^([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?[,\s]+(\d{4})$');
+
+/// A date separator drawn with a glyph that decodes to some other code point: POP UPI exports (2026-11) give
+/// U+0000 for "/". Any single character that is not a letter, digit or space and cannot belong to a time
+/// (":", U+2236 RATIO), an amount ("," "+" "₹") or a VPA ("@"). Both separators must be the same character
+/// and the year must have four digits, so nothing else reads as such a date.
+const _oddSep = r'[^\p{L}\p{N}\s:\u2236,+@₹]';
+final _oddDmyRe = RegExp('^(\\d{1,2})($_oddSep)(\\d{1,2})\\2(\\d{4})\$', unicode: true);
+final _oddIsoRe = RegExp('^(\\d{4})($_oddSep)(\\d{1,2})\\2(\\d{1,2})\$', unicode: true);
 const _months = {
   'jan': 1,
   'feb': 2,
@@ -127,10 +135,15 @@ DateTime? parseDate(String s) {
   if (m != null) return _mk(int.parse(m.group(3)!), _month(m.group(2)!), int.parse(m.group(1)!));
   m = _mdyWordsRe.firstMatch(s);
   if (m != null) return _mk(int.parse(m.group(3)!), _month(m.group(1)!), int.parse(m.group(2)!));
+  m = _oddDmyRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(4)!), int.parse(m.group(3)!), int.parse(m.group(1)!));
+  m = _oddIsoRe.firstMatch(s);
+  if (m != null) return _mk(int.parse(m.group(1)!), int.parse(m.group(3)!), int.parse(m.group(4)!));
   return null;
 }
 
-final _timeRe = RegExp(r'^(\d{1,2}):(\d{2})(?::\d{2})?(\s*[ap]\.?m\.?)?$', caseSensitive: false);
+// ":" or U+2236 RATIO (POP UPI exports, 2026-11)
+final _timeRe = RegExp(r'^(\d{1,2})[:\u2236](\d{2})(?:[:\u2236]\d{2})?(\s*[ap]\.?m\.?)?$', caseSensitive: false);
 
 final _amountRe = RegExp(
   r'^([+\-]?)\s*(?:₹|rs\.?|inr)?\s*([+\-]?)\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(\(?(?:cr|dr)\)?\.?)?$',
