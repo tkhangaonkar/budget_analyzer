@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/main.dart';
+import 'package:budget_analyzer/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
@@ -218,4 +219,69 @@ void main() {
     expect(find.text('unlocked'), findsOneWidget);
     expect(prompt.calls, 1);
   });
+
+  // Review fix (2026-11-06): the gate wraps the Navigator, so a re-lock covers pushed pages, sheets and
+  // dialogs, and they are still there after unlocking. Before, LockGate was the home route only.
+  for (final (what, open) in <(String, void Function(BuildContext))>[
+    (
+      'pushed page',
+      (c) => Navigator.of(c).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Center(child: Text('secret'))),
+        ),
+      ),
+    ),
+    ('bottom sheet', (c) => showGlassSheet<void>(context: c, builder: (_) => const Text('secret'))),
+    (
+      'dialog',
+      (c) => showDialog<void>(
+        context: c,
+        builder: (_) => const AlertDialog(content: Text('secret')),
+      ),
+    ),
+  ]) {
+    testWidgets('a re-lock covers an open $what; cancel keeps it covered; unlock brings it back', (tester) async {
+      final s = await _lockedState(tester);
+      await tester.runAsync(s.setOnboarded);
+      final prompt = _FakePrompt();
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: s,
+          child: BudgetApp(authenticate: prompt.call, now: clock.now),
+        ),
+      );
+      await _settle(tester);
+      expect(find.text('Budget Analyzer is locked'), findsOneWidget);
+      prompt.succeed();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeShell), findsOneWidget);
+
+      open(tester.element(find.byType(HomeShell)));
+      await tester.pumpAndSettle();
+      expect(find.text('secret'), findsOneWidget);
+
+      await _background(tester, clock, const Duration(minutes: 3));
+      expect(prompt.calls, 2);
+      expect(find.text('Budget Analyzer is locked'), findsOneWidget);
+      expect(find.text('secret'), findsNothing);
+      expect(find.byType(HomeShell), findsNothing);
+
+      prompt.cancel();
+      await _settle(tester);
+      expect(find.text('Unlock'), findsOneWidget);
+      expect(find.text('secret'), findsNothing);
+      // A tap where the page would be reaches only the lock screen.
+      await tester.tapAt(tester.getCenter(find.byType(BudgetApp)));
+      await _settle(tester);
+      expect(find.text('secret'), findsNothing);
+
+      await tester.tap(find.text('Unlock'));
+      await _settle(tester);
+      prompt.succeed();
+      await tester.pumpAndSettle();
+      expect(find.text('Budget Analyzer is locked'), findsNothing);
+      expect(find.text('secret'), findsOneWidget);
+      expect(prompt.calls, 3);
+    });
+  }
 }

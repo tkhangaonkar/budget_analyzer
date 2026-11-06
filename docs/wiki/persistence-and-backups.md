@@ -78,7 +78,9 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
   is still rejected.
 - Deleting a custom category (`AppState.deleteCategory`) moves its payments, payee rules, user tags and budget
   to the chosen category (Other by default). A budget is added to the target's; with Uncategorized as the
-  target it is dropped. Tests: `test/categories_test.dart`. The UI is described in
+  target it is dropped. Tests: `test/categories_test.dart`. After a review the same day, a move to Uncategorized
+  also drops the payee rules and note tags instead of pointing them at Uncategorized (see
+  [ui-correctness-fixes.md](ui-correctness-fixes.md), review fixes). The UI is described in
   [design-system.md](design-system.md).
 
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),

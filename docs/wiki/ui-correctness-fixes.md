@@ -38,5 +38,21 @@ tkhangaonkar/budget_analyzer@47d0839 on branch `fix-lock-categories`. Two causes
   sends around a BiometricPrompt, delayed successes, cancel, errors and the 2-minute rule. The re-lock test fails
   on the v1.0.5 logic.
 
+## Review fixes to the lock and Categories (2026-11-06)
+
+An independent review of `fix-lock-categories` (tkhangaonkar/budget_analyzer@c8746ae) asked for three fixes, made
+in the commit that adds this note. Each has a test that failed before it:
+
+- **Re-lock did not cover open pages (pre-existing since WP5).** `LockGate` was the `home` route, so after more
+  than 2 minutes in the background a pushed page, bottom sheet or dialog stayed on top of the lock screen and
+  stayed usable after Cancel. The gate now wraps the Navigator in `MaterialApp.builder`. When locked, the
+  Navigator stays in the tree but is `Offstage`, excluded from focus and tickers, and the lock screen sits on top
+  in its own `Overlay`; unlocking shows the same page, sheet or dialog again. `BudgetApp(authenticate:, now:)`
+  passes a fake prompt and clock. Tests: `test/lock_gate_test.dart` (pushed page, sheet, dialog).
+- **Deleting a category into Uncategorized** rewrote its payee rules and note tags to `uncat`, pinning future
+  payments there. They are now dropped, like the budget. Test: `test/categories_test.dart`.
+- **Double tap on Add category** added two categories. The editor's save has a busy guard, and the delete
+  sheet's button comes back (with a snack bar) if deleting throws. Test: `test/categories_test.dart`.
+
 Related: [grey-screen-in-release.md](grey-screen-in-release.md), [design-system.md](design-system.md),
 [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).

@@ -217,6 +217,28 @@ void main() {
       await expectLater(s.deleteCategory('c_missing'), throwsArgumentError);
     });
 
+    test('to Uncategorized its payee rules and tags are dropped, so new payments use the keywords', () async {
+      // Review fix (2026-11-06): before, the rule and tag were rewritten to Uncategorized and pinned there.
+      final (s, f, pets) = await _setup();
+      final z = await s.addManual(date: DateTime(2026, 10, 5), amount: 200, isDebit: true, payee: 'Zomato');
+      await s.setCategory(z, pets.id, applyToPayee: true);
+      await s.setTag('food', pets.id);
+      await s.deleteCategory(pets.id, moveTo: uncategorized);
+      expect(s.payeeRules.values.where((r) => r.category == uncategorized), isEmpty);
+      expect(s.userTags.containsValue(uncategorized), isFalse);
+      final s2 = await _reload(f);
+      final next = await s2.addManual(date: DateTime(2026, 10, 6), amount: 150, isDebit: true, payee: 'Zomato');
+      expect(next.category, 'food');
+      final tagged = await s2.addManual(
+        date: DateTime(2026, 10, 6),
+        amount: 90,
+        isDebit: true,
+        payee: 'Corner stall',
+        note: 'food',
+      );
+      expect(tagged.category, isNot(uncategorized));
+    });
+
     test('to Uncategorized the budget is dropped', () async {
       final (s, _, pets) = await _setup();
       await s.deleteCategory(pets.id, moveTo: uncategorized);
@@ -369,6 +391,23 @@ void main() {
     await tester.tap(_onPage('Uncategorized'));
     await tester.pumpAndSettle();
     expect(find.byType(CategoryEditor), findsNothing);
+  });
+
+  testWidgets('a fast double tap on Add category adds one category', (tester) async {
+    // Review fix (2026-11-06): Save had no busy guard.
+    _size(tester, const Size(412, 915));
+    late AppState s;
+    await tester.runAsync(() async => (s, _, _) = await _setup());
+    await _openCategories(tester, s);
+    await tester.tap(find.byTooltip('Add category'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Gym');
+    await tester.ensureVisible(find.text('Add category').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add category').last);
+    await tester.tap(find.text('Add category').last, warnIfMissed: false);
+    await _waitFor(tester, () => find.byType(CategoryEditor).evaluate().isEmpty);
+    expect(s.customCategories.map((c) => c.name), ['Pets', 'Gym']);
   });
 
   testWidgets('adding a category needs a name', (tester) async {

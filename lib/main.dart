@@ -30,7 +30,11 @@ class BudgetApp extends StatelessWidget {
   /// Overrides the saved Appearance setting ([AppState.themeMode], dark by default, docs/PLAN.md B1).
   /// Tests pass a mode to render a given theme; the app passes none.
   final ThemeMode? themeMode;
-  const BudgetApp({super.key, this.themeMode});
+
+  /// Passed to [LockGate]; tests pass a fake prompt and clock.
+  final Future<bool> Function()? authenticate;
+  final DateTime Function() now;
+  const BudgetApp({super.key, this.themeMode, this.authenticate, this.now = DateTime.now});
 
   @override
   Widget build(BuildContext context) {
@@ -41,8 +45,12 @@ class BudgetApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: themeMode ?? saved,
-      builder: (context, child) => GlowBackground(child: child ?? const SizedBox.shrink()),
-      home: const LockGate(child: HomeShell()),
+      // The gate wraps the Navigator, so when locked it covers every route, sheet and dialog, and the
+      // Navigator (with whatever was open) stays in the tree to come back on unlock.
+      builder: (context, child) => GlowBackground(
+        child: LockGate(authenticate: authenticate, now: now, child: child ?? const SizedBox.shrink()),
+      ),
+      home: const HomeShell(),
     );
   }
 }
@@ -158,11 +166,32 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
         body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading your data')),
       );
     }
-    if (!s.appLock || _unlocked) return widget.child;
-    if (!_autoAsked) {
+    final locked = s.appLock && !_unlocked;
+    if (locked && !_autoAsked) {
       _autoAsked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
     }
+    // The child (the app's Navigator) stays in the same place in the tree whether locked or not, so open
+    // pages, sheets and dialogs survive a lock. While locked it is not painted, focused, animated or
+    // announced, and cannot be touched.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: locked,
+          child: ExcludeFocus(
+            excluding: locked,
+            child: TickerMode(enabled: !locked, child: widget.child),
+          ),
+        ),
+        if (locked)
+          // Its own Overlay: the gate sits above the app's Navigator, and tooltips and ink need one.
+          Overlay(initialEntries: [OverlayEntry(builder: _lockScreen)]),
+      ],
+    );
+  }
+
+  Widget _lockScreen(BuildContext context) {
     final t = AppTokens.of(context);
     return Scaffold(
       body: SafeArea(

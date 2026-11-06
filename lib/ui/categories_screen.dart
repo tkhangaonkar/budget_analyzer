@@ -109,6 +109,9 @@ class _CategoryEditorState extends State<CategoryEditor> {
   late bool _hidden = widget.state.hiddenCategories.contains(widget.category?.id);
   String? _error;
 
+  /// A save is running: a second tap on Save or Add does nothing (review fix, 2026-11-06).
+  bool _busy = false;
+
   SpendCategory? get _cat => widget.category;
   bool get _builtin => _cat != null && AppState.isBuiltinCategory(_cat!.id);
   SpendCategory? get _original => defaultCategories.where((d) => d.id == _cat?.id).firstOrNull;
@@ -127,13 +130,19 @@ class _CategoryEditorState extends State<CategoryEditor> {
       setState(() => _error = 'Enter a name');
       return;
     }
-    if (cat == null) {
-      await s.addCategory(name, _color, _icon);
-    } else if (_builtin) {
-      await s.updateCategory(cat.id, name: name);
-      if (_hidden != s.hiddenCategories.contains(cat.id)) await s.setCategoryHidden(cat.id, _hidden);
-    } else {
-      await s.updateCategory(cat.id, name: name, color: _color, icon: _icon);
+    if (_busy) return;
+    _busy = true;
+    try {
+      if (cat == null) {
+        await s.addCategory(name, _color, _icon);
+      } else if (_builtin) {
+        await s.updateCategory(cat.id, name: name);
+        if (_hidden != s.hiddenCategories.contains(cat.id)) await s.setCategoryHidden(cat.id, _hidden);
+      } else {
+        await s.updateCategory(cat.id, name: name, color: _color, icon: _icon);
+      }
+    } finally {
+      _busy = false;
     }
     if (mounted) Navigator.pop(context);
   }
@@ -319,7 +328,15 @@ class _DeleteCategorySheetState extends State<DeleteCategorySheet> {
   Future<void> _delete() async {
     if (_busy) return;
     setState(() => _busy = true);
-    await widget.state.deleteCategory(widget.category.id, moveTo: _target);
+    try {
+      await widget.state.deleteCategory(widget.category.id, moveTo: _target);
+    } catch (e) {
+      // Leave the sheet usable: the button comes back and the reason shows.
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
     if (mounted) Navigator.pop(context, true);
   }
 

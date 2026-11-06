@@ -753,8 +753,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Deletes custom category [id]. Its payments, remembered payees, note tags and budget move to [moveTo]
-  /// (Other by default); a budget is added to [moveTo]'s, and dropped when [moveTo] is Uncategorized
-  /// (which has no budget). Returns how many payments moved. Built-in categories cannot be deleted.
+  /// (Other by default); a budget is added to [moveTo]'s. When [moveTo] is Uncategorized the payments move
+  /// but the budget, payee rules and tags are dropped. Returns how many payments moved. Built-in categories cannot be deleted.
   Future<int> deleteCategory(String id, {String moveTo = 'other'}) async {
     if (!isCustomCategory(id)) throw ArgumentError.value(id, 'id', 'not a custom category');
     if (moveTo == id || !categoryById.containsKey(moveTo)) throw ArgumentError.value(moveTo, 'moveTo');
@@ -764,8 +764,15 @@ class AppState extends ChangeNotifier {
       t.category = moveTo;
       moved++;
     }
-    payeeRules.updateAll((_, r) => r.category == id ? PayeeRule(moveTo, r.kind) : r);
-    userTags.updateAll((_, c) => c == id ? moveTo : c);
+    if (moveTo == uncategorized) {
+      // A rule or tag pointing at Uncategorized would pin future payments there and skip the merchant
+      // keywords, so they are dropped instead (review fix, 2026-11-06).
+      payeeRules.removeWhere((_, r) => r.category == id);
+      userTags.removeWhere((_, c) => c == id);
+    } else {
+      payeeRules.updateAll((_, r) => r.category == id ? PayeeRule(moveTo, r.kind) : r);
+      userTags.updateAll((_, c) => c == id ? moveTo : c);
+    }
     final limit = budgets.remove(id);
     if (limit != null && moveTo != uncategorized) budgets[moveTo] = (budgets[moveTo] ?? 0) + limit;
     customCategories.removeWhere((c) => c.id == id);
