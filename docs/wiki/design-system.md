@@ -127,5 +127,12 @@ Implementation in tkhangaonkar/budget_analyzer@2340746 on branch `wp9`. As of th
   test/budgets_insights_test.dart` writes `docs/screenshots/budgets_dark.png`, `insights_dark.png`,
   `insights_light.png`. The fixture's "Stayed within budget 🎉" shows a box in goldens (no emoji font in tests).
 
+- Review fixes (2026-11-06): the Budgets hero counts a negative net spend (refunds above spending) as ₹0
+  for the amount left, the percentage and the bar. The hero amount sits in a `FittedBox` (scaleDown), so a
+  7-digit amount at 1.5× text shrinks instead of wrapping mid-number. The "spent of total · %" and pace
+  texts are in a `Wrap` rather than an ellipsized row. The edit sheet rejects 0 with "Use Remove to clear the
+  limit" (`setBudget(0)` removes a limit) and shows "Enter an amount" for invalid input. Tests are in
+  `test/budgets_insights_test.dart`; all three fail without the fix.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).

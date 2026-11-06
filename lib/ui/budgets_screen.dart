@@ -150,9 +150,11 @@ class _TotalHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final over = spent > total;
-    final left = total - spent;
-    final pct = total <= 0 ? 0 : (spent / total * 100).round();
+    // Refunds can make a month's net spend negative; count that as nothing spent.
+    final used = spent < 0 ? 0.0 : spent;
+    final over = used > total;
+    final left = total - used;
+    final pct = total <= 0 ? 0 : (used / total * 100).round();
     final mid = t.caption.copyWith(color: t.textMid);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -161,11 +163,17 @@ class _TotalHero extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: HeroAmount(
-                label: over ? 'Over budget in ${month.label}' : 'Left to spend in ${month.label}',
-                value: left.abs(),
+              // One line however large the amount or the text scale: shrink rather than wrap mid-number.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: HeroAmount(
+                  label: over ? 'Over budget in ${month.label}' : 'Left to spend in ${month.label}',
+                  value: left.abs(),
+                ),
               ),
             ),
+            const SizedBox(width: AppTokens.s2),
             GlassPill(
               onTap: onEdit,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -177,18 +185,15 @@ class _TotalHero extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppTokens.s4),
-        BudgetBar(spent: spent, limit: total, height: 6),
+        BudgetBar(spent: used, limit: total, height: 6),
         const SizedBox(height: AppTokens.s2),
-        Row(
+        // A Wrap, so at large text sizes the pace moves to its own line instead of cutting the numbers.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: AppTokens.s3,
+          runSpacing: AppTokens.s1,
           children: [
-            Expanded(
-              child: Text(
-                '${money(spent)} of ${money(total)} · $pct%',
-                style: mid,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Text('${money(used)} of ${money(total)} · $pct%', style: mid),
             if (over)
               Text('Over by ${money(-left)}', style: t.caption.copyWith(color: t.danger))
             else if (daysLeft > 0)
@@ -348,9 +353,19 @@ class _BudgetSheetState extends State<_BudgetSheet> {
     super.dispose();
   }
 
+  String? _error;
+
   void _save() {
     final v = double.tryParse(_ctl.text.replaceAll(',', '').trim());
-    if (v == null || !v.isFinite || v < 0) return;
+    if (v == null || !v.isFinite || v < 0) {
+      setState(() => _error = 'Enter an amount');
+      return;
+    }
+    // setBudget(0) would remove the limit; make that an explicit choice.
+    if (v == 0) {
+      setState(() => _error = 'Use Remove to clear the limit');
+      return;
+    }
     Navigator.pop(context, v);
   }
 
@@ -392,7 +407,10 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _save(),
                 style: t.heroAmount.copyWith(fontSize: 32),
-                decoration: const InputDecoration(prefixText: '₹ ', labelText: 'Monthly limit'),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: InputDecoration(prefixText: '₹ ', labelText: 'Monthly limit', errorText: _error),
               ),
               if (sug != null) ...[
                 const SizedBox(height: AppTokens.s3),

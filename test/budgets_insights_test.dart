@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/main.dart';
+import 'package:budget_analyzer/models/models.dart';
 import 'package:budget_analyzer/parser/pdf_reader.dart';
 import 'package:budget_analyzer/parser/statement_parser.dart';
 import 'package:budget_analyzer/ui/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -248,5 +250,69 @@ void main() {
     final s = await _state(tester);
     await _open(tester, s, 2);
     await _expectLastCardClearsNav(tester);
+  });
+
+  testWidgets('refunds larger than spending count as nothing spent in the hero', (tester) async {
+    _phone(tester);
+    final s = await _state(tester, data: false);
+    await tester.runAsync(() async {
+      await s.setOnboarded();
+      final now = DateTime.now();
+      await s.addManual(
+        date: now,
+        amount: 900,
+        isDebit: false,
+        payee: 'Shop',
+        category: 'shopping',
+        kind: TxnKind.refund,
+      );
+      await s.setBudget('__total', 1000);
+    });
+    await _open(tester, s, 2);
+    expect(find.textContaining('Left to spend in'), findsOneWidget);
+    expect(tester.widget<HeroAmount>(find.byType(HeroAmount)).value, 1000);
+    expect(find.textContaining('₹0 of ₹1,000 · 0%'), findsOneWidget);
+  });
+
+  testWidgets('a 7-digit hero stays on one line at 1.5x text, and the % line keeps its numbers', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final s = await _state(tester, budgets: false);
+    await tester.runAsync(() => s.setBudget('__total', 9999999));
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: s,
+        child: const MediaQuery(
+          data: MediaQueryData(size: Size(412, 800), textScaler: TextScaler.linear(1.5)),
+          child: BudgetApp(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.state<HomeShellState>(find.byType(HomeShell)).go(2);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final hero = find.descendant(of: find.byType(HeroAmount), matching: find.byType(RichText)).at(1);
+    final p = tester.renderObject<RenderParagraph>(hero);
+    expect(p.didExceedMaxLines, isFalse);
+    expect(p.size.height, lessThan(110)); // one line of 66px text (two would be ~150)
+    final pctLine = find.textContaining('of ₹99,99,999 · ');
+    expect(pctLine, findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(pctLine).didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('the sheet rejects 0 with a hint instead of removing the limit', (tester) async {
+    _phone(tester);
+    final s = await _state(tester);
+    await _open(tester, s, 2);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '0');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use Remove to clear the limit'), findsOneWidget);
+    expect(find.text('Budget for the whole month'), findsOneWidget);
+    expect(s.budgets['__total'], 90000);
   });
 }
