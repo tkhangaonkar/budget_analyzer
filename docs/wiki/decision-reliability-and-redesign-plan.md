@@ -21,5 +21,8 @@ Source: owner conversation, 2026-11-05; plan in [docs/PLAN.md](../PLAN.md) at tk
   [categorizer-and-merge.md](categorizer-and-merge.md).
 - On 2026-11-05 WP2+WP3 merged into ui-redesign at tkhangaonkar/budget_analyzer@60604ad; the follow-up
   tkhangaonkar/budget_analyzer@da99705 stopped bare "ola" from matching names such as "Olakkal Stores".
+- On 2026-11-06 WP8 and WP9 (each independently reviewed, review fixes tkhangaonkar/budget_analyzer@e5530cd /
+  tkhangaonkar/budget_analyzer@a0ae303) merged into ui-redesign at tkhangaonkar/budget_analyzer@01bdaae (WP8)
+  and tkhangaonkar/budget_analyzer@bbaaa07 (WP9).
 - Related: [grey-screen-in-release.md](grey-screen-in-release.md), [release-and-signing.md](release-and-signing.md),
   [sbi-statements.md](sbi-statements.md), [owner-preferences.md](owner-preferences.md).
