@@ -16,7 +16,7 @@
 
 - [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md): 2026-11-05 decision to run a reliability pass and a dark "fintech" redesign; work package order from docs/PLAN.md.
 - [release-v1.0.6.md](release-v1.0.6.md): 2026-11-06 the owner's 4 reported v1.0.5 issues, the two fix branches combined on fixes-v1.0.6, and a backlog of deferred review nits.
-- [release-v1.0.7.md](release-v1.0.7.md): 2026-11-13 the owner asked to fix the audit bugs before new features; what v1.0.7 fixed, what the reviews caught, and the deferred backlog (FLAG_SECURE first).
+- [release-v1.0.7.md](release-v1.0.7.md): 2026-11-13 the owner asked to fix the audit bugs before new features; what v1.0.7 fixed, what the reviews caught, and the deferred backlog (FLAG_SECURE first); automatic-backup backlog.
 
 ## User preferences
 
@@ -29,7 +29,7 @@
 - [sbi-statements.md](sbi-statements.md): SBI (YONO) statement quirks, the 2026-11-03 template-independent parser rewrite and 2026-11-05 WP4 parser fixes.
 - [pop-upi-statements.md](pop-upi-statements.md): POP UPI statement format and merging app notes with bank payments; 2026-11-06 U+0000 date separator fix.
 - [voice-input.md](voice-input.md): how spoken/typed entries become transactions; 2026-11-05 WP4 fixes (amount vs count, "got", dates).
-- [persistence-and-backups.md](persistence-and-backups.md): data file and backup format; 2026-11-05 WP2 decisions (all-or-nothing restore, corrupt file kept aside, serialised saves, `.bak`); 2026-11-05 WP10 `theme` setting; 2026-11-06 category overrides (`catNames`, `hiddenCats`).; 2026-11-13 explicit `LoadOutcome`, save-failure banner, `pin` field.
+- [persistence-and-backups.md](persistence-and-backups.md): data file and backup format; 2026-11-05 WP2 decisions (all-or-nothing restore, corrupt file kept aside, serialised saves, `.bak`); 2026-11-05 WP10 `theme` setting; 2026-11-06 category overrides (`catNames`, `hiddenCats`).; 2026-11-13 explicit `LoadOutcome`, save-failure banner, `pin` field; 2026-11-13 automatic backups to a SAF folder (`BackupState`, saf_util/saf_stream).
 - [categorizer-and-merge.md](categorizer-and-merge.md): 2026-11-05 WP3 categorizer rules (rule kind vs direction, whole-word keywords, charges, note prefixes) and bank/app merge scoring.; 2026-11-13 `TxnPin` and the one (direction, kind) rule.
 
 ## Recurring problems
@@ -41,7 +41,7 @@
 
 - [release-and-signing.md](release-and-signing.md): how release APKs are built, versioned and signed.
 - [cloud-environment.md](cloud-environment.md): the "budget_analyzer" cloud environment, why APKs only come from CI, and the 2026-11-05 manual worktrees.
-- [agent-operations.md](agent-operations.md): 2026-11-06 usage-limit pause and the at-most-2-subagents policy; how every lane is reviewed and what a fix round takes; manual worktrees.
+- [agent-operations.md](agent-operations.md): 2026-11-06 usage-limit pause and the at-most-2-subagents policy; 2026-11-13 credit budget; how every lane is reviewed and what a fix round takes; manual worktrees.
 - [weekly-check-up.md](weekly-check-up.md): the Monday scheduled check-up task and what it does.
 - [tooling-gate.md](tooling-gate.md): 2026-11-05 WP1 tooling gate: `tool/check.sh`, lints, PR check workflow, `build-apk.yml` paths-ignore.
 - [graphify](graphify.md) — graphify code map: what was installed, why it is safe, how to use it (2026-11-13)

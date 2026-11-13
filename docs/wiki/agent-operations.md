@@ -23,7 +23,7 @@ How the chief-of-staff session runs subagents for the work packages in [docs/PLA
 ## Credit budget (2026-11-13)
 
 - On 2026-11-13 the owner asked to cut credit use without hurting quality. The rules were added to the top
-  section of [CLAUDE.md](../../CLAUDE.md) on branch `feat-auto-backup`: at most 2 concurrent subagents; one
+  section of [CLAUDE.md](../../CLAUDE.md) in tkhangaonkar/budget_analyzer@f66f642 (branch `feat-auto-backup`): at most 2 concurrent subagents; one
   builder and one reviewer per feature (reviews, re-checks, merges and research may use a cheaper model); fix
   rounds take required findings only and need no re-review when the fix's own failing-first test proves it;
   graphify before reading source; screenshots only of changed screens; a fresh session per feature, with state
