@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../logic/analytics.dart';
 import '../logic/categorizer.dart';
 import '../models/models.dart';
+import 'backup.dart';
 import '../parser/narration.dart';
 import '../parser/statement_parser.dart';
 
@@ -145,7 +147,18 @@ class _Snapshot {
 }
 
 /// All app data, persisted as a single JSON file on the device.
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier implements BackupHost {
+  /// [backupFolder] replaces the phone's folder access (SAF) in tests.
+  AppState({this._backupFolder});
+  final BackupFolder? _backupFolder;
+
+  /// Automatic backups to the folder chosen in More ([backupState]).
+  late final AutoBackup autoBackup = AutoBackup(this, _backupFolder ?? SafBackupFolder());
+
+  /// Automatic backups: the folder, the last backup and the last failure. Saved as `backup` in the data file
+  /// (not in backups: a folder grant belongs to this phone). Changed only by [applyBackupEvent].
+  @override
+  BackupState backupState = const BackupNotConfigured();
   final List<Txn> txns = [];
   final List<SpendCategory> customCategories = [];
   final Map<String, String> userTags = {}; // tag -> category (overrides defaults)
@@ -272,7 +285,7 @@ class AppState extends ChangeNotifier {
       String? keptIn; // where the unreadable data file was moved
       if (await f.exists()) {
         try {
-          _apply(_decode(jsonDecode(await f.readAsString())));
+          _applyFile(jsonDecode(await f.readAsString()));
           return _finishLoad(LoadOutcome.ok, null, f);
         } catch (e) {
           debugPrint('Failed to load data: $e');
@@ -296,7 +309,7 @@ class AppState extends ChangeNotifier {
         );
       }
       try {
-        _apply(_decode(jsonDecode(await bak.readAsString())));
+        _applyFile(jsonDecode(await bak.readAsString()));
         return keptIn == null
             ? _finishLoad(
                 LoadOutcome.recoveredMissing,
@@ -331,6 +344,33 @@ class AppState extends ChangeNotifier {
       _finishLoad(LoadOutcome.readOnly, 'your data could not be opened (${_short(e)})');
     }
   }
+
+  /// Applies a data file: its data and, unlike a restored backup, its `backup` setting.
+  void _applyFile(Object? j) {
+    _apply(_decode(j));
+    backupState = BackupState.fromJson(j is Map ? j['backup'] : null);
+  }
+
+  /// The one place [backupState] changes (see [BackupState.next]). Saves when the saved part changed.
+  @override
+  void applyBackupEvent(BackupEvent e) {
+    final before = backupState;
+    final after = before.next(e);
+    if (identical(before, after)) return;
+    backupState = after;
+    if (jsonEncode(before.toJson()) != jsonEncode(after.toJson())) {
+      save();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  @override
+  bool get backupAllowed => loaded && loadOutcome.saves;
+  @override
+  bool get hasPayments => txns.isNotEmpty;
+  @override
+  DateTime now() => clock();
 
   /// The one place [loadOutcome] changes. Saving goes to [file] unless the outcome is read-only.
   void _finishLoad(LoadOutcome outcome, String? detail, [File? file]) {
@@ -369,6 +409,7 @@ class AppState extends ChangeNotifier {
     'theme': themeMode.name,
     'catNames': builtinNames,
     'hiddenCats': hiddenCategories.toList()..sort(),
+    'backup': ?backupState.toJson(),
   };
 
   /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
@@ -518,7 +559,9 @@ class AppState extends ChangeNotifier {
     await tmp.rename(f.path);
   }
 
-  String exportBackup() => const JsonEncoder.withIndent(' ').convert(toJson());
+  /// A backup: the data file without this phone's `backup` folder setting.
+  @override
+  String exportBackup() => const JsonEncoder.withIndent(' ').convert(toJson()..remove('backup'));
 
   /// Replaces all data with a backup. Throws [FormatException] (and keeps the current data) if
   /// [json] is not a valid Budget Analyzer backup, and [SaveFailure] if the backup was loaded but could not
@@ -670,6 +713,8 @@ class AppState extends ChangeNotifier {
     ];
     try {
       await _persist();
+      // A saved import is worth a backup at once (owner request 2026-11-13). Runs in the background.
+      if (added + merged > 0) unawaited(autoBackup.run(BackupTrigger.afterImport));
     } on SaveFailure catch (e) {
       warnings.add('These payments are shown but could not be saved. $e');
     }

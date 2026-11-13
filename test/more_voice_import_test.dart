@@ -187,9 +187,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.text('Light'), 200, scrollable: find.byType(Scrollable).last);
-    // Let the scroll finish, then lift the row clear of the floating nav bar.
+    // Let the scroll finish, then bring the row to the top, clear of the floating nav bar.
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, -150));
+    await tester.ensureVisible(find.text('Light'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Light'));
     await _waitFor(tester, () => f.existsSync() && f.readAsStringSync().contains('"theme":"light"'));

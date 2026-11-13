@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart' show PredictiveBackEvent;
@@ -5,6 +7,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
 import 'data/app_state.dart';
+import 'data/backup.dart';
 import 'ui/budgets_screen.dart';
 import 'ui/add_menu.dart';
 import 'ui/dashboard_screen.dart';
@@ -25,6 +28,23 @@ Future<void> main() async {
   // LockGate shows a spinner on the glow until this finishes. load() never throws (PLAN.md A1-23); a
   // damaged file is reported through AppState.loadOutcome, shown as a banner on the Dashboard and in More.
   await state.load();
+  // Automatic backups: once now if the last one is over a day old, and again whenever the app comes back to
+  // the front. Neither waits for the backup; AutoBackup never runs two at once.
+  unawaited(state.autoBackup.run(BackupTrigger.daily));
+  BackupOnResume(state.autoBackup);
+}
+
+/// Asks for a daily backup each time the app comes back to the front.
+class BackupOnResume with WidgetsBindingObserver {
+  final AutoBackup backup;
+  BackupOnResume(this.backup) {
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(backup.run(BackupTrigger.daily));
+  }
 }
 
 class BudgetApp extends StatefulWidget {

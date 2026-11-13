@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/app_state.dart';
 import '../logic/categorizer.dart';
 import '../models/models.dart';
+import 'backup_section.dart';
 import 'categories_screen.dart';
 import 'data_banners.dart';
 import 'import_flow.dart';
@@ -26,23 +25,6 @@ class MoreScreen extends StatelessWidget {
     final f = File('${dir.path}/$name');
     await f.writeAsString(content);
     await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], subject: name));
-  }
-
-  Future<void> _restore(BuildContext context, AppState s) async {
-    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
-    if (files.isEmpty) return;
-    try {
-      await s.restoreBackup(utf8.decode(await files.first.xFile.readAsBytes()));
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup restored')));
-      }
-    } on SaveFailure catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not a valid backup: $e')));
-      }
-    }
   }
 
   Future<void> _deleteAll(BuildContext context, AppState s) async {
@@ -193,6 +175,8 @@ class MoreScreen extends StatelessWidget {
               ],
             ),
             gap,
+            const BackupSection(),
+            gap,
             GlassSection(
               title: 'Your data',
               children: [
@@ -203,17 +187,17 @@ class MoreScreen extends StatelessWidget {
                   onTap: () => _shareFile(context, 'expenses_$today.csv', s.toCsv()),
                 ),
                 GlassListTile(
-                  icon: Icons.backup_outlined,
+                  icon: Icons.share_outlined,
                   color: t.accent,
-                  title: 'Back up data',
-                  subtitle: 'Save a backup file to Drive / WhatsApp / Files',
+                  title: 'Share a backup file',
+                  subtitle: 'Send a backup to Drive / WhatsApp / Files',
                   onTap: () => _shareFile(context, 'budget_backup_$today.json', s.exportBackup()),
                 ),
                 GlassListTile(
                   icon: Icons.restore,
                   color: t.success,
                   title: 'Restore from backup',
-                  onTap: () => _restore(context, s),
+                  onTap: () => restoreFromBackup(context, s),
                 ),
               ],
             ),
