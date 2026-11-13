@@ -43,3 +43,4 @@
 - [agent-operations.md](agent-operations.md): 2026-11-06 usage-limit pause and the at-most-2-subagents policy; how every lane is reviewed and what a fix round takes; manual worktrees.
 - [weekly-check-up.md](weekly-check-up.md): the Monday scheduled check-up task and what it does.
 - [tooling-gate.md](tooling-gate.md): 2026-11-05 WP1 tooling gate: `tool/check.sh`, lints, PR check workflow, `build-apk.yml` paths-ignore.
+- [graphify](graphify.md) — graphify code map: what was installed, why it is safe, how to use it (2026-11-13)

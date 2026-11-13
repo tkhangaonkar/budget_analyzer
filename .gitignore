@@ -49,3 +49,6 @@ app.*.map.json
 
 # local screenshot output
 test/shots/
+
+# graphify code map (rebuilt locally: `graphify update .`)
+graphify-out/
