@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
+import 'package:budget_analyzer/logic/analytics.dart';
 import 'package:budget_analyzer/models/models.dart';
 import 'package:budget_analyzer/parser/statement_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +102,35 @@ void main() {
       s.selectAccount('HDFC');
       expect(s.selectedAccount, isNull);
     });
+  });
+
+  test('visibleTxns reads the selected account once: 5000 payments, 50 calls stay fast', () {
+    final s = AppState();
+    for (var i = 0; i < 5000; i++) {
+      s.txns.add(
+        Txn(
+          id: '$i',
+          date: _day,
+          amount: 1,
+          isDebit: true,
+          balance: null,
+          narration: '',
+          payee: 'P',
+          payeeKey: 'p',
+          upiId: null,
+          note: null,
+          account: i == 4999 ? 'Cash' : 'SBI',
+          category: 'other',
+          kind: TxnKind.expense,
+        ),
+      );
+    }
+    s.selectAccount('Cash');
+    final sw = Stopwatch()..start();
+    for (var i = 0; i < 50; i++) {
+      expect(s.visibleTxns, hasLength(1));
+    }
+    expect(sw.elapsedMilliseconds, lessThan(500));
   });
 
   group('load outcome and saving (item 2)', () {
@@ -314,6 +344,46 @@ void main() {
         final a = Map<String, dynamic>.of((after['txns'] as List)[i] as Map<String, dynamic>)..remove('pin');
         expect(a, t);
       }
+    });
+
+    test('a v1.0.6 hand-typed own transfer (manual:false) stays a transfer after a tag change', () async {
+      final dir = Directory.systemTemp.createTempSync('sm');
+      final f = File('${dir.path}/budget_data.json')
+        ..writeAsStringSync(
+          jsonEncode({
+            'v': 1,
+            'txns': [
+              {
+                'id': 'manual|1',
+                'date': '2026-10-06T00:00:00.000',
+                'amount': 2000.0,
+                'debit': true,
+                'bal': null,
+                'narr': 'My HDFC · groc',
+                'payee': 'My HDFC',
+                'pk': 'name:my hdfc',
+                'upi': null,
+                'note': 'groc',
+                'acct': 'Cash',
+                'cat': 'groceries',
+                'kind': 'transfer',
+                'manual': false, // the v1.0.6 bug: an explicit kind did not set manual
+                'src': 'manual',
+                'edited': false,
+                'seq': null,
+                'aliases': <String>[],
+                'seen': ['Cash'],
+              },
+            ],
+          }),
+        );
+      final s = AppState();
+      await s.load(file: f);
+      final t = s.txns.single;
+      expect(t.pin, TxnPin.kind);
+      await s.setTag('groc', 'shopping');
+      expect(t.kind, TxnKind.transfer);
+      expect(s.summary(Month.of(t.date)).spent, 0);
     });
 
     test('foreign files are still rejected', () async {

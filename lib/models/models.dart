@@ -232,7 +232,7 @@ class Txn {
     account: j['acct'] as String,
     category: j['cat'] as String,
     kind: TxnKind.values.asNameMap()[j['kind']] ?? TxnKind.expense, // unknown kind from a newer build
-    pin: _pinFromJson(j['pin'], j['manual']),
+    pin: _pinFromJson(j['pin'], j['manual'], j['src'], j['kind']),
     source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
     edited: j['edited'] as bool? ?? false,
     seq: switch (j['seq']) {
@@ -245,9 +245,16 @@ class Txn {
 }
 
 /// `pin` as saved since v1.0.7; files without it (or with an unknown value) use v1.0.6's `manual`, where
-/// true meant the user set the category and kind.
-TxnPin _pinFromJson(Object? pin, Object? manual) =>
-    TxnPin.values.asNameMap()[pin] ?? (manual == true ? TxnPin.categoryAndKind : TxnPin.none);
+/// true meant the user set the category and kind. v1.0.6 saved a hand-typed own transfer with `manual: false`
+/// (the kind was not pinned), so such a payment reads as kind-pinned instead of turning into an expense at the
+/// next rule change. Other kinds are not migrated: telling a hand-picked kind from a rule's would need the rules.
+TxnPin _pinFromJson(Object? pin, Object? manual, Object? src, Object? kind) =>
+    TxnPin.values.asNameMap()[pin] ??
+    switch ((manual, src, kind)) {
+      (true, _, _) => TxnPin.categoryAndKind,
+      (_, 'manual', 'transfer') => TxnPin.kind,
+      _ => TxnPin.none,
+    };
 
 /// Remembered decision for a payee ("always put Shukriya in Food").
 class PayeeRule {

@@ -235,8 +235,10 @@ class AppState extends ChangeNotifier {
 
   List<String> get accounts => (txns.map((t) => t.account).toSet().toList()..sort());
 
-  List<Txn> get visibleTxns =>
-      selectedAccount == null ? txns : txns.where((t) => t.account == selectedAccount).toList();
+  List<Txn> get visibleTxns {
+    final a = selectedAccount; // read once: the getter scans the payments
+    return a == null ? txns : txns.where((t) => t.account == a).toList();
+  }
 
   List<Month> get months {
     final s = visibleTxns.map((t) => Month.of(t.date)).toSet().toList()..sort();

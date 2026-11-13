@@ -44,6 +44,11 @@ implementation in tkhangaonkar/budget_analyzer@59ab6b7 on branch `wp-lane-a` (20
   when a typed payment moves account.
 - A statement row with both a debit and a credit is imported as two payments (ids differ by D/C) and the import
   summary says so; before, the credit was dropped silently.
+- Review fix, 2026-11-13: v1.0.6 saved a hand-typed own transfer as `src: manual, kind: transfer, manual: false`
+  (the old bug). Such a payment now loads as `TxnPin.kind`, so a later tag or rule change does not turn it into an
+  expense. Other kinds are not migrated (a hand-picked kind cannot be told from a rule's without the rules).
+  `visibleTxns` reads the derived account filter once instead of once per payment (5000 payments, 50 calls: about
+  5 s before, well under 0.5 s after; guard test in `test/state_machines_test.dart`).
 
 Related: [pop-upi-statements.md](pop-upi-statements.md), [sbi-statements.md](sbi-statements.md),
 [persistence-and-backups.md](persistence-and-backups.md).
