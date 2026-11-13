@@ -44,8 +44,12 @@ abstract class BackupFolder {
   Future<FolderAccess> check(String uri);
   Future<List<BackupFile>> list(String uri);
 
-  /// Writes [name] in the folder [uri], replacing a file of that name.
-  Future<void> write(String uri, String name, Uint8List bytes);
+  /// Writes [name] in the folder [uri], replacing a file of that name. Only used for temporary names: a
+  /// replaced file is truncated in place, so a write cut short leaves a partial file.
+  Future<BackupFile> write(String uri, String name, Uint8List bytes);
+
+  /// Renames the file [fileUri] to [newName] in its folder.
+  Future<BackupFile> rename(String fileUri, String newName);
   Future<void> delete(String fileUri);
   Future<Uint8List> read(String fileUri);
 }
@@ -77,8 +81,16 @@ class SafBackupFolder implements BackupFolder {
   ];
 
   @override
-  Future<void> write(String uri, String name, Uint8List bytes) =>
-      _stream.writeFileBytes(uri, name, 'application/json', bytes, overwrite: true);
+  Future<BackupFile> write(String uri, String name, Uint8List bytes) async {
+    final f = await _stream.writeFileBytes(uri, name, 'application/octet-stream', bytes, overwrite: true);
+    return BackupFile(f.uri.toString(), f.fileName ?? name);
+  }
+
+  @override
+  Future<BackupFile> rename(String fileUri, String newName) async {
+    final f = await _util.rename(fileUri, false, newName);
+    return BackupFile(f.uri, f.name);
+  }
 
   @override
   Future<void> delete(String fileUri) => _util.delete(fileUri, false);
@@ -256,8 +268,31 @@ enum BackupResult {
   failed,
 }
 
-/// Names of the files the app writes: `budget_backup_YYYY-MM-DD_HHMM.json`. Rotation deletes only these.
-final backupNamePattern = RegExp(r'^budget_backup_\d{4}-\d{2}-\d{2}_\d{4}\.json$');
+/// Names of the files the app writes: `budget_backup_YYYY-MM-DD_HHMM.json`, or `..._HHMM-2.json` when that
+/// minute's file already exists. Rotation deletes only these (and stale [partialNamePattern] files).
+final backupNamePattern = RegExp(r'^budget_backup_\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?\.json$');
+
+/// A backup being written: `<final name>.partial`. It is renamed to the final name only after it was read
+/// back and checked, so a write cut short never leaves a backup-named file; a leftover one is deleted.
+final partialNamePattern = RegExp(r'^budget_backup_\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?\.json\.partial$');
+
+/// Newest first: by time, then by the -N suffix.
+int _newestFirst(BackupFile a, BackupFile b) => _sortKey(b.name).compareTo(_sortKey(a.name));
+String _sortKey(String name) {
+  final m = RegExp(r'^(.*_\d{4})(?:-(\d+))?\.json$').firstMatch(name);
+  if (m == null) return name;
+  return '${m.group(1)}#${(m.group(2) ?? '1').padLeft(4, '0')}';
+}
+
+/// The number of payments in a backup's JSON, or null when it is not a backup.
+int? backupPaymentCount(String json) {
+  try {
+    final j = jsonDecode(json);
+    return j is Map && j['v'] is int && j['txns'] is List ? (j['txns'] as List).length : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 String backupFileName(DateTime t) {
   String two(int n) => n.toString().padLeft(2, '0');
@@ -272,7 +307,17 @@ abstract class BackupHost {
   /// Data loaded, and changes are saved (not a read-only start).
   bool get backupAllowed;
   bool get hasPayments;
+
+  /// Automatic backups wait: the app started empty after a problem ([LoadOutcome.startedEmpty]), so its
+  /// data is not worth pushing older backups out until the owner restores or taps "Back up now".
+  bool get autoBackupsHeld;
+
+  /// "Back up now" worked: automatic backups may run again.
+  void releaseAutoBackups();
   String exportBackup();
+
+  /// Throws [FormatException] when [json] is not a backup restore would accept.
+  void validateBackup(String json);
   DateTime now();
 }
 
@@ -288,9 +333,13 @@ class AutoBackup {
   /// The running backup, so a second request while it runs gets the same answer instead of a second run.
   Future<BackupResult>? _current;
 
+  /// An after-import request that came while a backup ran: it runs once more when that one ends.
+  bool _importWaiting = false;
+
   /// Whether [trigger] calls for a backup now (before looking at the folder).
   bool due(BackupTrigger trigger) {
     if (!host.backupAllowed) return false;
+    if (trigger != BackupTrigger.manual && host.autoBackupsHeld) return false;
     final s = host.backupState;
     if (s is BackupNotConfigured || s is BackupRunning) return false;
     if (trigger != BackupTrigger.daily) return true;
@@ -303,12 +352,32 @@ class AutoBackup {
   /// Backs up if [trigger] calls for it. Never throws; never runs two at once. Callers need not await it.
   Future<BackupResult> run(BackupTrigger trigger) {
     final running = _current;
-    if (running != null) return Future.value(BackupResult.busy);
+    if (running != null) {
+      if (trigger == BackupTrigger.afterImport) _importWaiting = true; // newer data: back it up next
+      return Future.value(BackupResult.busy);
+    }
     if (!due(trigger)) return Future.value(BackupResult.notDue);
     host.applyBackupEvent(const BackupStarted()); // synchronously, so a second call sees BackupRunning
-    final f = _run().whenComplete(() => _current = null);
+    final f = _run().then((r) {
+      if (r == BackupResult.written && trigger == BackupTrigger.manual) host.releaseAutoBackups();
+      return r;
+    });
     _current = f;
+    f.whenComplete(() {
+      _current = null;
+      if (_importWaiting) {
+        _importWaiting = false;
+        unawaited(run(BackupTrigger.afterImport));
+      }
+    });
     return f;
+  }
+
+  /// Waits for the running backup, if any.
+  Future<void> idle() async {
+    while (_current != null) {
+      await _current;
+    }
   }
 
   Future<BackupResult> _run() async {
@@ -338,31 +407,67 @@ class AutoBackup {
       host.applyBackupEvent(const BackupSkipped());
       return BackupResult.skippedEmpty;
     }
+    for (final stale in files.where((f) => partialNamePattern.hasMatch(f.name))) {
+      await _tryDelete(stale);
+    }
     final at = host.now();
-    final name = backupFileName(at);
+    final names = files.map((f) => f.name).where((n) => !partialNamePattern.hasMatch(n)).toSet();
+    var name = backupFileName(at);
+    for (var n = 2; names.contains(name); n++) {
+      name = backupFileName(at).replaceFirst(RegExp(r'\.json$'), '-$n.json'); // never replace a backup
+    }
+    final json = host.exportBackup();
+    final bytes = Uint8List.fromList(utf8.encode(json));
+    BackupFile? partial;
+    final BackupFile written;
     try {
-      await folder.write(dir.uri, name, Uint8List.fromList(utf8.encode(host.exportBackup())));
+      partial = await folder.write(dir.uri, '$name.partial', bytes);
+      final back = await folder.read(partial.uri);
+      if (!listEquals(back, bytes)) throw const FormatException('the file read back differs from what was written');
+      host.validateBackup(utf8.decode(back));
+      written = await folder.rename(partial.uri, name);
     } catch (e) {
       debugPrint('Backup write failed: $e');
+      if (partial != null) await _tryDelete(partial);
       host.applyBackupEvent(BackupFailedEvent(BackupFailure.writeFailed, _short(e)));
       return BackupResult.failed;
     }
     host.applyBackupEvent(BackupSucceeded(at));
-    await _rotate(dir, [...ours.where((f) => f.name != name), BackupFile('', name)]);
+    await _rotate(ours, written, backupPaymentCount(json) ?? 0);
     return BackupResult.written;
   }
 
+  Future<void> _tryDelete(BackupFile f) async {
+    try {
+      await folder.delete(f.uri);
+    } catch (e) {
+      debugPrint('Could not delete ${f.name}: $e');
+    }
+  }
+
   /// Deletes the app's backups beyond the newest [keep] (names sort by time). Only names matching
-  /// [backupNamePattern] are ever deleted. A failed delete is logged and left for the next run.
-  Future<void> _rotate(BackupFolderRef dir, List<BackupFile> ours) async {
-    ours.sort((a, b) => b.name.compareTo(a.name));
-    for (final old in ours.skip(keep)) {
-      if (!backupNamePattern.hasMatch(old.name) || old.uri.isEmpty) continue;
+  /// [backupNamePattern] are ever deleted. The newest older backup with more payments than [written]
+  /// ([count]) is kept as well, so a few days of a nearly empty app cannot rotate the last full backup out.
+  /// A failed delete or read is logged and left for the next run.
+  Future<void> _rotate(List<BackupFile> older, BackupFile written, int count) async {
+    final all = [...older.where((f) => f.name != written.name), written]..sort(_newestFirst);
+    final extra = all.skip(keep).toList();
+    if (extra.isEmpty) return;
+    BackupFile? fuller;
+    for (final f in all.where((f) => f != written)) {
       try {
-        await folder.delete(old.uri);
+        final n = backupPaymentCount(utf8.decode(await folder.read(f.uri)));
+        if (n != null && n > count) {
+          fuller = f;
+          break;
+        }
       } catch (e) {
-        debugPrint('Could not delete old backup ${old.name}: $e');
+        debugPrint('Could not read ${f.name}: $e');
       }
+    }
+    for (final old in extra) {
+      if (!backupNamePattern.hasMatch(old.name) || identical(old, fuller)) continue;
+      await _tryDelete(old);
     }
   }
 
@@ -372,7 +477,7 @@ class AutoBackup {
     if (dir == null) return const [];
     final files = await folder.list(dir.uri);
     return files.where((f) => f.name.startsWith('budget_backup_') && f.name.endsWith('.json')).toList()
-      ..sort((a, b) => b.name.compareTo(a.name));
+      ..sort(_newestFirst);
   }
 
   /// Opens the folder picker and makes the chosen folder the backup folder; then backs up at once. Returns
@@ -380,6 +485,7 @@ class AutoBackup {
   Future<bool> chooseFolder() async {
     final picked = await folder.pick();
     if (picked == null) return false;
+    await idle(); // a folder cannot change while a backup runs: wait, so the choice really takes effect
     host.applyBackupEvent(BackupFolderChosen(picked));
     unawaited(run(BackupTrigger.manual));
     return true;

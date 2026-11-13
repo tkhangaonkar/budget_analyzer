@@ -39,12 +39,29 @@ class _FakeFolder implements BackupFolder {
   Future<FolderAccess> check(String uri) async => access;
   @override
   Future<List<BackupFile>> list(String uri) async => [for (final n in files.keys) BackupFile('file:$n', n)];
+
+  /// The app is killed halfway through the next write: half the bytes land, then the write throws.
+  bool cutShort = false;
+
   @override
-  Future<void> write(String uri, String name, Uint8List bytes) async {
+  Future<BackupFile> write(String uri, String name, Uint8List bytes) async {
     writes++;
     await blockWrites?.future;
     if (failWrites) throw const FileSystemException('No space left on device');
+    if (cutShort) {
+      cutShort = false;
+      files[name] = utf8.decode(bytes.sublist(0, bytes.length ~/ 2), allowMalformed: true);
+      throw const FileSystemException('killed');
+    }
     files[name] = utf8.decode(bytes);
+    return BackupFile('file:$name', name);
+  }
+
+  @override
+  Future<BackupFile> rename(String fileUri, String newName) async {
+    final old = fileUri.substring('file:'.length);
+    files[newName] = files.remove(old)!;
+    return BackupFile('file:$newName', newName);
   }
 
   @override
@@ -200,7 +217,6 @@ void main() {
       expect(s.backupState, isA<BackupRunning>());
       await pumpEventQueue();
       expect(await s.autoBackup.run(BackupTrigger.daily), BackupResult.busy);
-      expect(await s.autoBackup.run(BackupTrigger.afterImport), BackupResult.busy);
       fake.blockWrites!.complete();
       expect(await first, BackupResult.written);
       expect(fake.writes, 1);
@@ -261,6 +277,112 @@ void main() {
       );
       fake.failWrites = false;
       expect(await s.autoBackup.run(BackupTrigger.daily), BackupResult.written);
+      expect(s.backupState, isA<BackupIdle>());
+    });
+  });
+
+  group('review fixes (2026-11-13)', () {
+    final ourName = RegExp(r'^budget_backup_\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?\.json$');
+    String backupWith(int n) => jsonEncode({
+      'v': 1,
+      'txns': [
+        for (var i = 0; i < n; i++)
+          {'id': 'x$i', 'date': '2026-10-0${i + 1}T00:00:00.000', 'amount': 10, 'isDebit': true, 'payee': 'P'},
+      ],
+    });
+
+    test('a write cut short never leaves a backup-named file; the next run cleans it up', () async {
+      final (s, fake, _) = await _setup();
+      fake.cutShort = true;
+      expect(await s.autoBackup.run(BackupTrigger.manual), BackupResult.failed);
+      for (final n in fake.files.keys.where(ourName.hasMatch)) {
+        expect(
+          jsonDecode(fake.files[n]!),
+          isA<Map<String, dynamic>>(),
+          reason: '$n is a backup name but not a whole backup',
+        );
+      }
+      expect(await s.autoBackup.listBackups(), isEmpty);
+      expect(await s.autoBackup.run(BackupTrigger.manual), BackupResult.written);
+      expect(fake.files.keys, ['budget_backup_2026-11-13_0930.json']); // the leftover partial file is gone
+      expect(jsonDecode(fake.files.values.single), containsPair('v', 1));
+    });
+
+    test('a second backup in the same minute never replaces the first', () async {
+      final (s, fake, _) = await _setup();
+      fake.files['budget_backup_2026-11-13_0930.json'] = backupWith(3);
+      expect(await s.autoBackup.run(BackupTrigger.manual), BackupResult.written);
+      expect(fake.files['budget_backup_2026-11-13_0930.json'], backupWith(3));
+      expect(fake.files.keys.where(ourName.hasMatch), hasLength(2));
+    });
+
+    test('after a startedEmpty start, automatic backups wait for "Back up now" or a restore', () async {
+      Future<AppState> startedEmpty(_FakeFolder fake) async {
+        final f = _tempFile()..writeAsStringSync('{"v":1,"txns":[{"id"');
+        final s = AppState(backupFolder: fake)..clock = () => _now;
+        await s.load(file: f);
+        expect(s.loadOutcome, LoadOutcome.startedEmpty);
+        await s.addManual(date: DateTime(2026, 11, 10), amount: 250, isDebit: true, payee: 'DMart');
+        s.applyBackupEvent(const BackupFolderChosen(_dir));
+        return s;
+      }
+
+      final fake = _FakeFolder();
+      final s = await startedEmpty(fake);
+      expect(await s.autoBackup.run(BackupTrigger.daily), BackupResult.notDue);
+      expect(await s.autoBackup.run(BackupTrigger.afterImport), BackupResult.notDue);
+      expect(fake.writes, 0);
+      expect(await s.autoBackup.run(BackupTrigger.manual), BackupResult.written);
+      s.clock = () => _now.add(const Duration(hours: 25));
+      expect(await s.autoBackup.run(BackupTrigger.daily), BackupResult.written);
+
+      final fake2 = _FakeFolder();
+      final s2 = await startedEmpty(fake2);
+      final full = AppState();
+      for (var i = 1; i <= 4; i++) {
+        await full.addManual(date: DateTime(2026, 10, i), amount: 10, isDebit: true, payee: 'Shop $i');
+      }
+      await s2.restoreBackup(full.exportBackup());
+      expect(await s2.autoBackup.run(BackupTrigger.daily), BackupResult.written);
+    });
+
+    test('rotation keeps the newest backup with more payments than the new one', () async {
+      final (s, fake, _) = await _setup(); // 1 payment
+      for (var d = 1; d <= 8; d++) {
+        fake.files['budget_backup_2026-11-0${d}_0800.json'] = backupWith(d <= 2 ? 5 : 1);
+      }
+      expect(await s.autoBackup.run(BackupTrigger.daily), BackupResult.written);
+      expect(fake.deleted, ['budget_backup_2026-11-01_0800.json']);
+      expect(fake.files, contains('budget_backup_2026-11-02_0800.json'));
+      expect(fake.files.keys.where(ourName.hasMatch), hasLength(8));
+    });
+
+    test('choosing a folder while a backup runs waits for it, then really uses the new folder', () async {
+      const drive = BackupFolderRef('content://tree/Drive', 'Drive');
+      final (s, fake, _) = await _setup();
+      fake
+        ..blockWrites = Completer<void>()
+        ..nextPick = drive;
+      final first = s.autoBackup.run(BackupTrigger.manual);
+      final chose = s.autoBackup.chooseFolder();
+      await pumpEventQueue();
+      fake.blockWrites!.complete();
+      expect(await first, BackupResult.written);
+      expect(await chose, isTrue);
+      await pumpEventQueue();
+      expect(s.backupState.folder, drive);
+    });
+
+    test('an import saved while a backup runs is backed up once that run ends', () async {
+      final (s, fake, _) = await _setup();
+      fake.blockWrites = Completer<void>();
+      final first = s.autoBackup.run(BackupTrigger.daily);
+      expect(await s.autoBackup.run(BackupTrigger.afterImport), BackupResult.busy);
+      fake.blockWrites!.complete();
+      await first;
+      s.clock = () => _now.add(const Duration(minutes: 1));
+      await pumpEventQueue();
+      expect(fake.writes, 2);
       expect(s.backupState, isA<BackupIdle>());
     });
   });

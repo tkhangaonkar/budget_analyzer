@@ -369,6 +369,15 @@ class AppState extends ChangeNotifier implements BackupHost {
   bool get backupAllowed => loaded && loadOutcome.saves;
   @override
   bool get hasPayments => txns.isNotEmpty;
+
+  /// After a [LoadOutcome.startedEmpty] start, automatic backups wait until a restore or "Back up now".
+  bool _autoBackupsReleased = false;
+  @override
+  bool get autoBackupsHeld => loadOutcome == LoadOutcome.startedEmpty && !_autoBackupsReleased;
+  @override
+  void releaseAutoBackups() => _autoBackupsReleased = true;
+  @override
+  void validateBackup(String json) => _decode(jsonDecode(json));
   @override
   DateTime now() => clock();
 
@@ -574,6 +583,7 @@ class AppState extends ChangeNotifier implements BackupHost {
       throw const FormatException('Not a Budget Analyzer backup (not JSON).');
     }
     _apply(_decode(decoded));
+    releaseAutoBackups(); // restored data is worth backing up
     try {
       await _persist();
     } on SaveFailure catch (e) {

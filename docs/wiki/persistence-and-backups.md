@@ -144,5 +144,23 @@ On 2026-11-13 the owner asked for automatic backups. As of tkhangaonkar/budget_a
   412x915 with 1.5x text in dark and light).
 - Not checked on a phone: the SAF calls themselves only run on Android; CI builds the APK.
 
+### Review fixes (2026-11-13, PR #4)
+
+An independent review of tkhangaonkar/budget_analyzer@4ce986f found three problems; each has a test in the
+"review fixes" group of `test/auto_backup_test.dart` that failed on 4ce986f (fixes in the commit that adds
+this note):
+
+- **Partial files.** saf_stream's `overwrite: true` truncates the existing file in place, so a kill mid-write
+  left a truncated file with a backup name (counted in the 7, offered by restore), and a second run in the same
+  minute truncated that minute's good file. Now each backup is written as `<name>.partial`, read back, compared
+  byte for byte and checked with the restore parser, then renamed (saf_util `rename`). An existing final name is
+  never replaced: the new file gets `-2`, `-3`… (`..._HHMM-2.json`, still matched by rotation). Leftover
+  `.partial` files are deleted at the next run; the restore list never shows them.
+- **Good backups rotated out.** After a `startedEmpty` start, automatic backups (daily, after import) wait
+  until the owner taps "Back up now" or restores a backup. Rotation also keeps the newest older backup that has
+  more payments than the one just written, beyond the 7.
+- **Lost requests while running.** Choosing a folder while a backup runs now waits for it, so the new folder
+  really takes effect; an after-import request that arrives while a backup runs is run once more after it.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).
