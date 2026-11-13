@@ -8,6 +8,32 @@ enum TxnKind {
   refund, // money back – reduces spending of its category
 }
 
+/// Whether [kind] is allowed for a payment in this direction: money out is an expense or a transfer; money in
+/// is income, a refund or a transfer. The one place this rule lives (state machine audit 2026-11-13, item 3).
+bool kindFits(bool isDebit, TxnKind kind) =>
+    isDebit ? (kind == TxnKind.expense || kind == TxnKind.transfer) : kind != TxnKind.expense;
+
+/// [kind] if it fits the direction ([kindFits]), else the direction's plain kind: expense for money out,
+/// income for money in. Every way a payment's kind or direction is set goes through this.
+TxnKind fitKind(bool isDebit, TxnKind kind) =>
+    kindFits(isDebit, kind) ? kind : (isDebit ? TxnKind.expense : TxnKind.income);
+
+/// What the user fixed by hand on one payment, so automatic categorisation leaves it alone.
+/// Saved as `pin`; files from before v1.0.7 have only `manual` (true = [categoryAndKind]).
+enum TxnPin {
+  /// Category and kind both come from the categorizer.
+  none,
+
+  /// The user chose the kind (e.g. "own transfer" when adding it); the category still follows the rules.
+  kind,
+
+  /// The user chose the category, and with it the kind.
+  categoryAndKind;
+
+  bool get categoryPinned => this == categoryAndKind;
+  bool get kindPinned => this != none;
+}
+
 class SpendCategory {
   final String id;
   final String name;
@@ -94,7 +120,6 @@ class Txn {
   String id; // stable dedupe key
   DateTime date;
   double amount; // always positive
-  bool isDebit;
   double? balance;
   String narration;
   String payee;
@@ -103,8 +128,9 @@ class Txn {
   String? note;
   String account;
   String category;
-  TxnKind kind;
-  bool manual; // category/kind set by the user for this transaction
+
+  /// What the user pinned by hand ([TxnPin]).
+  TxnPin pin;
   TxnSource source;
   bool edited; // amount/date/payee/note changed by the user
 
@@ -123,7 +149,7 @@ class Txn {
     required this.id,
     required this.date,
     required this.amount,
-    required this.isDebit,
+    required bool isDebit,
     required this.balance,
     required this.narration,
     required this.payee,
@@ -132,15 +158,34 @@ class Txn {
     required this.note,
     required this.account,
     required this.category,
-    required this.kind,
-    this.manual = false,
+    required TxnKind kind,
+    this.pin = TxnPin.none,
     this.source = TxnSource.bank,
     this.edited = false,
     this.seq,
     List<String>? aliases,
     List<String>? seenIn,
-  }) : aliases = aliases ?? [],
+  }) : _isDebit = isDebit,
+       _kind = fitKind(isDebit, kind),
+       aliases = aliases ?? [],
        seenIn = seenIn ?? [account];
+
+  bool _isDebit;
+  TxnKind _kind;
+
+  /// Money out (true) or in. Changing it moves [kind] to one that fits ([fitKind]).
+  bool get isDebit => _isDebit;
+  set isDebit(bool v) {
+    _isDebit = v;
+    _kind = fitKind(v, _kind);
+  }
+
+  /// How the payment counts. Always fits [isDebit]: a kind that does not is replaced ([fitKind]).
+  TxnKind get kind => _kind;
+  set kind(TxnKind k) => _kind = fitKind(_isDebit, k);
+
+  /// The user pinned the category or the kind ("Auto-categorize" undoes it).
+  bool get isPinned => pin != TxnPin.none;
 
   /// Signed effect on spending: expenses positive, refunds negative.
   double get spend => switch (kind) {
@@ -163,7 +208,9 @@ class Txn {
     'acct': account,
     'cat': category,
     'kind': kind.name,
-    'manual': manual,
+    'pin': pin.name,
+    // For v1.0.6 and older, which know only `manual` (category and kind kept as they are).
+    'manual': isPinned,
     'src': source.name,
     'edited': edited,
     'seq': seq,
@@ -185,7 +232,7 @@ class Txn {
     account: j['acct'] as String,
     category: j['cat'] as String,
     kind: TxnKind.values.asNameMap()[j['kind']] ?? TxnKind.expense, // unknown kind from a newer build
-    manual: j['manual'] as bool? ?? false,
+    pin: _pinFromJson(j['pin'], j['manual'], j['src'], j['kind']),
     source: TxnSource.values.asNameMap()[j['src']] ?? TxnSource.bank,
     edited: j['edited'] as bool? ?? false,
     seq: switch (j['seq']) {
@@ -196,6 +243,18 @@ class Txn {
     seenIn: (j['seen'] as List?)?.cast<String>().toList(),
   );
 }
+
+/// `pin` as saved since v1.0.7; files without it (or with an unknown value) use v1.0.6's `manual`, where
+/// true meant the user set the category and kind. v1.0.6 saved a hand-typed own transfer with `manual: false`
+/// (the kind was not pinned), so such a payment reads as kind-pinned instead of turning into an expense at the
+/// next rule change. Other kinds are not migrated: telling a hand-picked kind from a rule's would need the rules.
+TxnPin _pinFromJson(Object? pin, Object? manual, Object? src, Object? kind) =>
+    TxnPin.values.asNameMap()[pin] ??
+    switch ((manual, src, kind)) {
+      (true, _, _) => TxnPin.categoryAndKind,
+      (_, 'manual', 'transfer') => TxnPin.kind,
+      _ => TxnPin.none,
+    };
 
 /// Remembered decision for a payee ("always put Shukriya in Food").
 class PayeeRule {

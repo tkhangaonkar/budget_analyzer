@@ -1,0 +1,145 @@
+{
+ "v": 1,
+ "txns": [
+  {
+   "id": "manual|1794544505376675",
+   "date": "2026-10-08T00:00:00.000",
+   "amount": 300.0,
+   "debit": true,
+   "bal": null,
+   "narr": "Auto",
+   "payee": "Auto",
+   "pk": "name:auto",
+   "upi": null,
+   "note": null,
+   "acct": "Cash",
+   "cat": "transport",
+   "kind": "expense",
+   "manual": true,
+   "src": "manual",
+   "edited": false,
+   "seq": null,
+   "aliases": [],
+   "seen": [
+    "Cash"
+   ]
+  },
+  {
+   "id": "manual|1794544505373410",
+   "date": "2026-10-07T00:00:00.000",
+   "amount": 40.0,
+   "debit": true,
+   "bal": null,
+   "narr": "Tea stall · chai",
+   "payee": "Tea stall",
+   "pk": "name:tea stall",
+   "upi": null,
+   "note": "chai",
+   "acct": "Cash",
+   "cat": "food",
+   "kind": "expense",
+   "manual": false,
+   "src": "manual",
+   "edited": false,
+   "seq": null,
+   "aliases": [],
+   "seen": [
+    "Cash"
+   ]
+  },
+  {
+   "id": "SBI ••6789|2026-10-06|2000.00|D|4000.00|113",
+   "date": "2026-10-06T00:00:00.000",
+   "amount": 2000.0,
+   "debit": true,
+   "bal": 4000.0,
+   "narr": "WDL TFR UPI/DR/113/MY HDFC/HDFC/me@okhdfc/self",
+   "payee": "MY Hdfc",
+   "pk": "name:my hdfc",
+   "upi": "me@okhdfc",
+   "note": "self",
+   "acct": "SBI ••6789",
+   "cat": "uncat",
+   "kind": "transfer",
+   "manual": true,
+   "src": "bank",
+   "edited": false,
+   "seq": 2,
+   "aliases": [],
+   "seen": [
+    "SBI ••6789"
+   ]
+  },
+  {
+   "id": "SBI ••6789|2026-10-05|250.00|D|1000.00|111",
+   "date": "2026-10-05T00:00:00.000",
+   "amount": 250.0,
+   "debit": true,
+   "bal": 1000.0,
+   "narr": "WDL TFR UPI/DR/111/SHARMA GENERAL STORE/YESB/sharmagen/coffee",
+   "payee": "Sharma General Store",
+   "pk": "upi:sharmagen",
+   "upi": "sharmagen",
+   "note": "coffee",
+   "acct": "SBI ••6789",
+   "cat": "c_1794544505379",
+   "kind": "expense",
+   "manual": true,
+   "src": "bank",
+   "edited": false,
+   "seq": 0,
+   "aliases": [],
+   "seen": [
+    "SBI ••6789"
+   ]
+  },
+  {
+   "id": "SBI ••6789|2026-10-05|5000.00|C|6000.00|112",
+   "date": "2026-10-05T00:00:00.000",
+   "amount": 5000.0,
+   "debit": false,
+   "bal": 6000.0,
+   "narr": "DEP TFR UPI/CR/112/RAVI KUMAR/SBIN/ravi@okaxis/rent",
+   "payee": "Ravi Kumar",
+   "pk": "upi:ravi",
+   "upi": "ravi@okaxis",
+   "note": "rent",
+   "acct": "SBI ••6789",
+   "cat": "rent",
+   "kind": "refund",
+   "manual": false,
+   "src": "bank",
+   "edited": false,
+   "seq": 1,
+   "aliases": [],
+   "seen": [
+    "SBI ••6789"
+   ]
+  }
+ ],
+ "cats": [
+  {
+   "id": "c_1794544505379",
+   "name": "Pets",
+   "color": 4287913679,
+   "icon": "pets"
+  }
+ ],
+ "tags": {
+  "chai": "food"
+ },
+ "rules": {},
+ "budgets": {
+  "__total": 20000.0,
+  "c_1794544505379": 1500.0
+ },
+ "lock": false,
+ "onboarded": true,
+ "theme": "light",
+ "catNames": {
+  "food": "Eating out"
+ },
+ "hiddenCats": [
+  "fuel"
+ ]
+}

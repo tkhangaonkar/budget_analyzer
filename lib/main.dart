@@ -22,7 +22,7 @@ Future<void> main() async {
   final state = AppState();
   runApp(ChangeNotifierProvider.value(value: state, child: const BudgetApp()));
   // LockGate shows a spinner on the glow until this finishes. load() never throws (PLAN.md A1-23); a
-  // damaged file is reported through AppState.loadError, shown as a banner on the Dashboard.
+  // damaged file is reported through AppState.loadOutcome, shown as a banner on the Dashboard and in More.
   await state.load();
 }
 
@@ -271,18 +271,15 @@ class HomeShellState extends State<HomeShell> {
     PillNavItem(Icons.more_horiz, 'More'),
   ];
 
-  /// "Import statement" on the welcome screen: mark the welcome as done, then import with the shell's
-  /// context, which stays mounted when the welcome screen goes away.
-  Future<void> _importFromWelcome() async {
-    await context.read<AppState>().setOnboarded();
-    if (!mounted) return;
-    await importStatement(context);
-  }
+  /// "Import statement" on the welcome screen: import with the shell's context, which stays mounted when the
+  /// welcome screen goes away. Only an import that adds payments finishes the welcome
+  /// ([AppState.importParsed] marks it); a cancelled or failed one keeps the welcome screen.
+  Future<void> _importFromWelcome() => importStatement(context);
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (!s.onboarded && s.txns.isEmpty && s.loadError == null) {
+    if (s.showWelcome) {
       return WelcomeScreen(onImport: _importFromWelcome, onSkip: s.setOnboarded);
     }
     final pages = [
