@@ -83,5 +83,27 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
   [ui-correctness-fixes.md](ui-correctness-fixes.md), review fixes). The UI is described in
   [design-system.md](design-system.md).
 
+## 2026-11-13: explicit load outcome and save failures (v1.0.7, branch `fix107-a`)
+
+- As of tkhangaonkar/budget_analyzer@573e278, `AppState.load` ends in one `LoadOutcome` (ok, recoveredMissing, recoveredDamaged, startedEmpty,
+  readOnly), set only by `_finishLoad`; `loadError`/`recoveredFromBackup` are gone. Dismissing the start-up
+  notice is a separate flag and changes nothing else. A missing data file with a valid `.bak` now says
+  "missing", not "damaged".
+- readOnly (a bad file that cannot be moved aside, or the outer catch) really saves nothing, and says so with a
+  non-dismissible "Changes are not being saved" banner on the Dashboard and in More (`lib/ui/data_banners.dart`).
+  `restoreBackup` then throws `SaveFailure` (More shows it instead of "Not a valid backup") and imports add a
+  warning to the summary.
+- A failed write is kept in `AppState.saveError` and shown as a banner until a later write works; `save()` itself
+  no longer rejects. Steps that must know (restore, import, `deleteCategory`) use `_persist`, which throws
+  `SaveFailure`. `deleteCategory` undoes its change in memory when the save fails, so a retry works.
+- The welcome screen shows only for a healthy start (`showWelcome`); startedEmpty marks the owner onboarded. An
+  import that adds payments marks onboarding done, so cancelling "Import statement" keeps the welcome screen.
+- Data file: each payment gains `pin` (none, kind, categoryAndKind) and still writes `manual` for v1.0.6 and older;
+  a file without `pin` reads `manual: true` as categoryAndKind. `test/fixtures/v106_data.json` was written by
+  origin/main (c994a8d) and round-trips unchanged except for the added `pin`. Tests: `test/state_machines_test.dart`,
+  `test/dashboard_test.dart`.
+- The account filter (`selectedAccount`) is not saved; it is derived so it always names an account that still has
+  payments, and a stale one is dropped at the next save.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

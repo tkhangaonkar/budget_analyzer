@@ -31,5 +31,19 @@ implementation in tkhangaonkar/budget_analyzer@59ab6b7 on branch `wp-lane-a` (20
   are unchanged.
 - Tests: `test/categorizer_test.dart` at tkhangaonkar/budget_analyzer@59ab6b7.
 
+## 2026-11-13: what a payment pins, and one (direction, kind) rule (v1.0.7, branch `fix107-a`)
+
+- As of tkhangaonkar/budget_analyzer@573e278, `Txn.manual` is replaced by `TxnPin` (none, kind, categoryAndKind). `_autoClassify` is the one place
+  automatic categorisation writes to a payment: categoryAndKind is left alone, kind keeps its kind and takes the
+  rule's category. `addManual` with only a kind (e.g. own transfer) pins the kind, so it survives `_reclassify`;
+  `setKind` pins only the kind; "Auto-categorize" (`resetTxn`) clears the pin.
+- `kindFits`/`fitKind` in `lib/models/models.dart` hold the rule: debits are expense or transfer, credits income,
+  refund or transfer. The `Txn.isDebit` and `Txn.kind` setters and the constructor apply it, and the categorizer's
+  `_kindFor` uses it, so no path can store a debit refund.
+- `updateTxn` compares the trimmed payee and note (no spurious `edited`) and keeps `seenIn` equal to the account
+  when a typed payment moves account.
+- A statement row with both a debit and a credit is imported as two payments (ids differ by D/C) and the import
+  summary says so; before, the credit was dropped silently.
+
 Related: [pop-upi-statements.md](pop-upi-statements.md), [sbi-statements.md](sbi-statements.md),
 [persistence-and-backups.md](persistence-and-backups.md).
