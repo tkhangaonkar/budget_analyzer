@@ -16,6 +16,7 @@
 
 - [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md): 2026-11-05 decision to run a reliability pass and a dark "fintech" redesign; work package order from docs/PLAN.md.
 - [release-v1.0.6.md](release-v1.0.6.md): 2026-11-06 the owner's 4 reported v1.0.5 issues, the two fix branches combined on fixes-v1.0.6, and a backlog of deferred review nits.
+- [release-v1.0.7.md](release-v1.0.7.md): 2026-11-13 the owner asked to fix the audit bugs before new features; what v1.0.7 fixed, what the reviews caught, and the deferred backlog (FLAG_SECURE first).
 
 ## User preferences
 

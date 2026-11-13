@@ -15,6 +15,7 @@ import 'package:budget_analyzer/parser/pdf_reader.dart';
 import 'package:budget_analyzer/parser/statement_parser.dart';
 import 'package:budget_analyzer/ui/categories_screen.dart';
 import 'package:budget_analyzer/ui/common.dart';
+import 'package:budget_analyzer/ui/data_banners.dart';
 import 'package:budget_analyzer/ui/import_flow.dart';
 import 'package:budget_analyzer/ui/theme.dart';
 import 'package:budget_analyzer/ui/txn_edit_screen.dart';
@@ -1122,5 +1123,83 @@ void main() {
     await _waitFor(tester, () => find.text('Add category').evaluate().isEmpty);
     await tester.pumpAndSettle();
     expect(s.customCategories.map((c) => c.name), ['Pets']);
+  });
+
+  // Review finding F3 (2026-11-13): addManual keeps the payment in memory before it saves, and save() reports a
+  // failed write in saveError instead of throwing. The edit screen and a voice draft must then treat the
+  // payment as saved: one payment, the save banner, and no Save button left to add it again.
+  group('a failed write while adding a payment (F3)', () {
+    Future<AppState> blocked(WidgetTester tester) async {
+      final s = AppState();
+      await tester.runAsync(() async {
+        final f = File('${Directory.systemTemp.createTempSync('sm').path}/d.json');
+        await s.load(file: f);
+        await s.setOnboarded();
+        _blockWrites(f);
+      });
+      return s;
+    }
+
+    Future<void> expectBanner(WidgetTester tester, AppState s) async {
+      expect(s.saveError, isNotNull);
+      await tester.pumpWidget(
+        _app(
+          s,
+          Builder(
+            builder: (c) => Scaffold(
+              body: ListView(children: dataBanners(c.watch<AppState>(), gap: const SizedBox(height: 8))),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(SaveProblemBanner), findsOneWidget);
+    }
+
+    testWidgets('edit screen', (tester) async {
+      _phone(tester);
+      final s = await blocked(tester);
+      Object? popped;
+      await tester.pumpWidget(
+        _app(
+          s,
+          Builder(
+            builder: (c) => TextButton(
+              onPressed: () async => popped = await Navigator.push<Object?>(
+                c,
+                MaterialPageRoute<Object?>(builder: (_) => const TxnEditScreen(amount: 120, payee: 'Tea')),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await _waitFor(tester, () => find.text('open').evaluate().isNotEmpty);
+      await _settleIo(tester);
+      expect(find.byType(TxnEditScreen), findsNothing); // closed as saved, no Save to tap again
+      expect(find.textContaining('Could not save'), findsNothing);
+      expect(_manual(s), hasLength(1));
+      expect(popped, same(_manual(s).single));
+      await expectBanner(tester, s);
+    });
+
+    testWidgets('voice draft', (tester) async {
+      _phone(tester);
+      final s = await blocked(tester);
+      await tester.pumpWidget(_app(s, VoiceScreen(speech: _FakeSpeech())));
+      await tester.enterText(find.byType(TextField), 'tea 20');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await _waitFor(tester, () => find.text('Saved').evaluate().isNotEmpty);
+      await _settleIo(tester);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Save'), findsNothing); // no retry that would add a second payment
+      expect(find.textContaining('Could not save'), findsNothing);
+      expect(_manual(s), hasLength(1));
+      await expectBanner(tester, s);
+    });
   });
 }
