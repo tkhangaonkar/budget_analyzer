@@ -9,6 +9,26 @@ import 'common.dart';
 import 'txn_sheet.dart';
 import 'theme.dart';
 
+/// The Payments category filter (state machine audit #11, 2026-11-13). One value, so "Needs category" and
+/// a category can no longer combine into an always-empty list.
+sealed class CategoryFilter {
+  const CategoryFilter();
+}
+
+class AllCategories extends CategoryFilter {
+  const AllCategories();
+}
+
+/// Expenses still in Uncategorized.
+class NeedsCategory extends CategoryFilter {
+  const NeedsCategory();
+}
+
+class OneCategory extends CategoryFilter {
+  final String id;
+  const OneCategory(this.id);
+}
+
 class TransactionsScreen extends StatefulWidget {
   const TransactionsScreen({super.key});
   @override
@@ -16,8 +36,7 @@ class TransactionsScreen extends StatefulWidget {
 }
 
 class TransactionsScreenState extends State<TransactionsScreen> with MonthSelection {
-  String? _category;
-  bool _uncatOnly = false;
+  CategoryFilter _filter = const AllCategories();
   bool _allMonths = false;
   String _query = '';
   final _search = TextEditingController();
@@ -30,15 +49,27 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
 
   void applyFilter({String? category, bool uncategorizedOnly = false}) {
     setState(() {
-      _category = category;
-      _uncatOnly = uncategorizedOnly;
+      _filter = uncategorizedOnly
+          ? const NeedsCategory()
+          : (category == null ? const AllCategories() : OneCategory(category));
       _allMonths = uncategorizedOnly;
     });
   }
 
+  /// The one place [_filter] changes.
+  void _setFilter(CategoryFilter f) => setState(() => _filter = f);
+
+  /// A filter on a category that was deleted, or hidden and has no payments left, would only ever show an
+  /// empty list: it falls back to All. A hidden category that still has payments can be filtered on.
+  static CategoryFilter _valid(CategoryFilter f, AppState s) => switch (f) {
+    OneCategory(:final id)
+        when !s.categoryById.containsKey(id) || (s.hiddenCategories.contains(id) && s.paymentCount(id) == 0) =>
+      const AllCategories(),
+    _ => f,
+  };
+
   void _clearFilters() => setState(() {
-    _category = null;
-    _uncatOnly = false;
+    _filter = const AllCategories();
     _allMonths = false;
     _search.clear();
     _query = '';
@@ -51,10 +82,18 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
     if (s.txns.isEmpty) {
       return const Scaffold(body: SafeArea(child: EmptyState('No payments yet. Import a statement PDF.')));
     }
+    _filter = _valid(_filter, s);
+    final filter = _filter;
     final m = currentMonth(s);
     var list = s.visibleTxns.where((t) => _allMonths || m.contains(t.date));
-    if (_uncatOnly) list = list.where((t) => t.category == uncategorized && t.kind == TxnKind.expense);
-    if (_category != null) list = list.where((t) => t.category == _category);
+    switch (filter) {
+      case AllCategories():
+        break;
+      case NeedsCategory():
+        list = list.where((t) => t.category == uncategorized && t.kind == TxnKind.expense);
+      case OneCategory(:final id):
+        list = list.where((t) => t.category == id);
+    }
     if (_query.isNotEmpty) {
       final q = _query.toLowerCase();
       list = list.where(
@@ -75,7 +114,7 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
       if (days.isEmpty || days.last.$1 != day) days.add((day, []));
       days.last.$2.add(x);
     }
-    final cat = _category == null ? null : s.cat(_category!);
+    final cat = filter is OneCategory ? s.cat(filter.id) : null;
 
     return Scaffold(
       body: SafeArea(
@@ -117,11 +156,8 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
                   FilterPill(
                     label: 'Needs category',
                     icon: Icons.help_outline,
-                    selected: _uncatOnly,
-                    onTap: () => setState(() {
-                      _uncatOnly = !_uncatOnly;
-                      if (_uncatOnly) _category = null;
-                    }),
+                    selected: filter is NeedsCategory,
+                    onTap: () => _setFilter(filter is NeedsCategory ? const AllCategories() : const NeedsCategory()),
                   ),
                   const SizedBox(width: AppTokens.s2),
                   FilterPill(
@@ -134,10 +170,10 @@ class TransactionsScreenState extends State<TransactionsScreen> with MonthSelect
                         context,
                         s,
                         allowClear: true,
-                        selected: _category,
+                        selected: filter is OneCategory ? filter.id : null,
                         includeHidden: true,
                       );
-                      if (c != null) setState(() => _category = c.isEmpty ? null : c);
+                      if (c != null && mounted) _setFilter(c.isEmpty ? const AllCategories() : OneCategory(c));
                     },
                   ),
                 ],

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -13,21 +15,98 @@ class _Msg {
   final bool fromUser;
   final String text;
   final List<VoiceDraft> drafts;
-  final Map<VoiceDraft, Txn> saved = {};
-  final Set<VoiceDraft> discarded = {};
   _Msg.user(this.text) : fromUser = true, drafts = const [];
   _Msg.bot(this.text, [this.drafts = const []]) : fromUser = false;
 }
 
+/// Where one voice draft is (state machine audit #5, 2026-11-13). Every draft has exactly one of these in
+/// `_VoiceScreenState._drafts`, changed only by `_VoiceScreenState._setDraft`.
+sealed class DraftState {
+  const DraftState();
+}
+
+/// Not saved yet: Discard, Edit and Save are offered.
+class DraftPending extends DraftState {
+  const DraftPending();
+}
+
+/// A save (or the edit screen) is running: the buttons are disabled, so a discard or a second save
+/// cannot race it.
+class DraftSaving extends DraftState {
+  const DraftSaving();
+}
+
+/// Saved as [txn]: Undo deletes exactly that payment.
+class DraftSaved extends DraftState {
+  final Txn txn;
+  const DraftSaved(this.txn);
+}
+
+/// Hidden by Discard. Only a pending draft can be discarded, so nothing was saved for it.
+class DraftDiscarded extends DraftState {
+  const DraftDiscarded();
+}
+
+/// The mic (state machine audit #6, 2026-11-13). Changed only by `_VoiceScreenState._setMic`.
+enum MicState { uninitialised, initialising, unavailable, ready, listening, stopping }
+
+/// The speech recogniser the mic uses. The app uses the phone's ([SpeechInput.device]); tests pass a fake.
+abstract class SpeechInput {
+  factory SpeechInput.device() = _DeviceSpeech;
+
+  /// Starts the service; false when there is no microphone permission or no speech service.
+  /// [onStatus] gets the service's status names ("listening", "notListening", "done").
+  Future<bool> initialize({
+    required void Function(String status) onStatus,
+    required void Function(String errorMsg) onError,
+  });
+  Future<void> listen({required void Function(String words, bool isFinal) onResult});
+  Future<void> stop();
+  Future<void> cancel();
+}
+
+class _DeviceSpeech implements SpeechInput {
+  final _speech = SpeechToText();
+
+  @override
+  Future<bool> initialize({
+    required void Function(String status) onStatus,
+    required void Function(String errorMsg) onError,
+  }) => _speech.initialize(onStatus: onStatus, onError: (e) => onError(e.errorMsg));
+
+  @override
+  Future<void> listen({required void Function(String words, bool isFinal) onResult}) => _speech.listen(
+    onResult: (r) => onResult(r.recognizedWords, r.finalResult),
+    listenOptions: SpeechListenOptions(
+      partialResults: true,
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 3),
+      listenMode: ListenMode.dictation,
+    ),
+  );
+
+  @override
+  Future<void> stop() => _speech.stop();
+
+  @override
+  Future<void> cancel() => _speech.cancel();
+}
+
 /// Chat-style screen: speak or type "spent 250 on groceries at DMart" and confirm.
 class VoiceScreen extends StatefulWidget {
-  const VoiceScreen({super.key});
+  /// The recogniser; null uses the phone's. Tests pass a fake.
+  final SpeechInput? speech;
+  const VoiceScreen({super.key, this.speech});
+
+  /// How long a Stop may wait for the service to say it is done before the mic is ready again.
+  static const stopTimeout = Duration(seconds: 3);
+
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
 }
 
 class _VoiceScreenState extends State<VoiceScreen> {
-  final _speech = SpeechToText();
+  late final SpeechInput _speech = widget.speech ?? SpeechInput.device();
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _msgs = <_Msg>[
@@ -39,78 +118,116 @@ class _VoiceScreenState extends State<VoiceScreen> {
       'Tap the mic and speak, or type below.',
     ),
   ];
-  bool _available = false;
-  bool _listening = false;
-  bool _initTried = false;
+  MicState _mic = MicState.uninitialised;
+  Timer? _stopTimer;
   String _partial = '';
+
+  /// Every draft's state, by identity (two drafts can have the same text).
+  final _drafts = Map<VoiceDraft, DraftState>.identity();
 
   @override
   void dispose() {
+    _stopTimer?.cancel();
     _speech.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _toggleMic() async {
-    if (_listening) {
-      await _speech.stop();
-      return;
-    }
-    if (!_initTried || !_available) {
-      _initTried = true;
-      try {
-        _available = await _speech.initialize(
-          onStatus: (st) {
-            if (!mounted) return;
-            if (st == 'done' || st == 'notListening') {
-              setState(() => _listening = false);
-            }
-          },
-          onError: (e) {
-            if (!mounted) return;
-            setState(() => _listening = false);
-            if (e.errorMsg != 'error_no_match' && e.errorMsg != 'error_speech_timeout') {
-              _bot('I could not hear that (${e.errorMsg}). Try again or type it.');
-            } else {
-              _bot("I didn't catch that – try again.");
-            }
-          },
-        );
-      } catch (_) {
-        _available = false;
-      }
-      if (!_available) {
-        _bot(
-          'Voice input is not available on this phone (microphone permission denied or no speech service). '
-          'You can still type here.',
-        );
-        return;
-      }
+  /// The one place [_mic] changes.
+  void _setMic(MicState next) {
+    if (!mounted || next == _mic) return;
+    _stopTimer?.cancel();
+    if (next == MicState.stopping) {
+      // Some speech services never report "done" after a stop; do not stay in Stopping for ever.
+      _stopTimer = Timer(VoiceScreen.stopTimeout, () {
+        if (_mic == MicState.stopping) _setMic(MicState.ready);
+      });
     }
     setState(() {
-      _listening = true;
-      _partial = '';
+      _mic = next;
+      if (next != MicState.listening && next != MicState.stopping) _partial = '';
     });
-    await _speech.listen(
-      onResult: (r) {
-        if (!mounted) return;
-        setState(() => _partial = r.recognizedWords);
-        if (r.finalResult && r.recognizedWords.trim().isNotEmpty) {
-          setState(() {
-            _listening = false;
-            _partial = '';
-          });
-          _handle(r.recognizedWords);
+  }
+
+  bool get _listening => _mic == MicState.listening || _mic == MicState.stopping;
+
+  Future<void> _toggleMic() async {
+    switch (_mic) {
+      case MicState.initialising || MicState.stopping:
+        return; // already on its way; a second tap does nothing
+      case MicState.listening:
+        _setMic(MicState.stopping);
+        try {
+          await _speech.stop();
+        } catch (_) {
+          _setMic(MicState.ready);
         }
-      },
-      listenOptions: SpeechListenOptions(
-        partialResults: true,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 3),
-        listenMode: ListenMode.dictation,
-      ),
-    );
+      case MicState.uninitialised || MicState.unavailable:
+        _setMic(MicState.initialising);
+        var ok = false;
+        try {
+          ok = await _speech.initialize(onStatus: _onStatus, onError: _onError);
+        } catch (_) {
+          ok = false;
+        }
+        if (!mounted) return;
+        if (!ok) {
+          _setMic(MicState.unavailable);
+          _bot(
+            'Voice input is not available on this phone (microphone permission denied or no speech service). '
+            'You can still type here.',
+          );
+          return;
+        }
+        _setMic(MicState.ready);
+        await _listen();
+      case MicState.ready:
+        await _listen();
+    }
+  }
+
+  /// The current listening session. Each listen gets a new number; its final words are handled once, even
+  /// when they arrive after Stop, "notListening" or "done" (Android sends those statuses before the final
+  /// result, review fix 2026-11-13). Results of an older session are ignored.
+  int _session = 0;
+  int _handledSession = 0;
+
+  Future<void> _listen() async {
+    final session = ++_session;
+    _setMic(MicState.listening);
+    try {
+      await _speech.listen(onResult: (words, isFinal) => _onResult(session, words, isFinal));
+    } catch (e) {
+      if (!mounted) return;
+      _setMic(MicState.ready);
+      _bot('I could not start listening ($e). Try again or type it.');
+    }
+  }
+
+  void _onStatus(String st) {
+    if (!mounted) return;
+    if ((st == 'done' || st == 'notListening') && _listening) _setMic(MicState.ready);
+  }
+
+  void _onError(String msg) {
+    if (!mounted) return;
+    _setMic(MicState.ready);
+    if (msg != 'error_no_match' && msg != 'error_speech_timeout') {
+      _bot('I could not hear that ($msg). Try again or type it.');
+    } else {
+      _bot("I didn't catch that – try again.");
+    }
+  }
+
+  void _onResult(int session, String words, bool isFinal) {
+    if (!mounted || session != _session || session == _handledSession) return;
+    if (_listening) setState(() => _partial = words);
+    if (isFinal && words.trim().isNotEmpty) {
+      _handledSession = session;
+      if (_listening) _setMic(MicState.ready);
+      _handle(words);
+    }
   }
 
   void _bot(String text, [List<VoiceDraft> drafts = const []]) {
@@ -144,11 +261,23 @@ class _VoiceScreenState extends State<VoiceScreen> {
     _bot(drafts.length == 1 ? 'Got it – check and save:' : 'I found ${drafts.length} transactions:', drafts);
   }
 
-  /// Drafts whose save is in flight, so a double tap adds one transaction (PLAN.md A1-18).
-  final _saving = <VoiceDraft>{};
+  DraftState _draft(VoiceDraft d) => _drafts[d] ?? const DraftPending();
 
-  Future<void> _save(_Msg m, VoiceDraft d) async {
-    if (m.saved.containsKey(d) || !_saving.add(d)) return;
+  /// The one place a draft's state changes. Only these moves are allowed: pending → saving | discarded,
+  /// saving → saved | pending (failed, or the edit screen was left), saved → pending (Undo).
+  bool _setDraft(VoiceDraft d, DraftState next) {
+    final ok = switch ((_draft(d), next)) {
+      (DraftPending(), DraftSaving() || DraftDiscarded()) => true,
+      (DraftSaving(), DraftSaved() || DraftPending()) => true,
+      (DraftSaved(), DraftPending()) => true,
+      _ => false,
+    };
+    if (ok && mounted) setState(() => _drafts[d] = next);
+    return ok && mounted;
+  }
+
+  Future<void> _save(VoiceDraft d) async {
+    if (!_setDraft(d, const DraftSaving())) return; // a double tap adds one transaction (PLAN.md A1-18)
     final s = context.read<AppState>();
     try {
       final t = await s.addManual(
@@ -159,14 +288,17 @@ class _VoiceScreenState extends State<VoiceScreen> {
         note: d.note,
         category: d.category,
       );
-      if (mounted) setState(() => m.saved[d] = t);
-    } finally {
-      _saving.remove(d);
+      _setDraft(d, DraftSaved(t));
+    } catch (e) {
+      _setDraft(d, const DraftPending());
+      if (mounted) _bot('Could not save that: $e');
     }
   }
 
-  Future<void> _edit(_Msg m, VoiceDraft d) async {
-    final ok = await Navigator.push<bool>(
+  Future<void> _edit(VoiceDraft d) async {
+    if (!_setDraft(d, const DraftSaving())) return;
+    // The edit screen pops the payment it saved, so the draft links that one (not the newest manual one).
+    final saved = await Navigator.push<Txn>(
       context,
       MaterialPageRoute(
         builder: (_) => TxnEditScreen(
@@ -179,11 +311,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
         ),
       ),
     );
-    if (ok == true && mounted) {
-      final s = context.read<AppState>();
-      final last = s.txns.where((t) => t.source == TxnSource.manual).reduce((a, b) => a.id.compareTo(b.id) > 0 ? a : b);
-      setState(() => m.saved[d] = last);
-    }
+    if (!mounted) return;
+    _setDraft(d, saved == null ? const DraftPending() : DraftSaved(saved));
+  }
+
+  Future<void> _undo(VoiceDraft d, Txn saved) async {
+    await context.read<AppState>().deleteTxn(saved);
+    if (!mounted) return;
+    final now = _draft(d);
+    if (now is DraftSaved && identical(now.txn, saved)) _setDraft(d, const DraftPending());
   }
 
   @override
@@ -212,7 +348,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     const SizedBox(width: AppTokens.s2),
                     Expanded(
                       child: Text(
-                        _partial.isEmpty ? 'Listening…' : _partial,
+                        _partial.isNotEmpty ? _partial : (_mic == MicState.stopping ? 'Stopping…' : 'Listening…'),
                         style: t.body.copyWith(fontStyle: FontStyle.italic, color: t.textHi),
                       ),
                     ),
@@ -242,7 +378,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                   ),
                   const SizedBox(width: AppTokens.s3),
-                  _MicButton(listening: _listening, onPressed: _toggleMic),
+                  _MicButton(
+                    listening: _listening,
+                    busy: _mic == MicState.initialising || _mic == MicState.stopping,
+                    onPressed: _toggleMic,
+                  ),
                 ],
               ),
             ),
@@ -301,7 +441,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                   child: Text(m.text, style: t.body.copyWith(color: t.textHi)),
                 ),
                 for (final d in m.drafts)
-                  if (!m.discarded.contains(d)) _draftCard(m, d, s, t),
+                  if (_draft(d) is! DraftDiscarded) _draftCard(d, s, t),
               ],
             ),
           ),
@@ -310,8 +450,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
     );
   }
 
-  Widget _draftCard(_Msg m, VoiceDraft d, AppState s, AppTokens t) {
-    final saved = m.saved[d];
+  Widget _draftCard(VoiceDraft d, AppState s, AppTokens t) {
+    final state = _draft(d);
+    final saved = state is DraftSaved ? state.txn : null;
+    final busy = state is DraftSaving;
+    final scale = MediaQuery.textScalerOf(context);
     final cat = d.category == null ? null : s.cat(d.category!);
     return Padding(
       padding: const EdgeInsets.only(top: AppTokens.s2),
@@ -348,47 +491,59 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                   ),
                   const SizedBox(width: AppTokens.s2),
-                  MoneyText(d.amount, credit: !d.isDebit, style: const TextStyle(fontSize: 17)),
+                  // Large text sizes shrink the amount rather than overflow the card (review fix, 2026-11-13).
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: MoneyText(d.amount, credit: !d.isDebit, style: const TextStyle(fontSize: 17)),
+                    ),
+                  ),
                   const SizedBox(width: AppTokens.s1),
                 ],
               ),
               const SizedBox(height: AppTokens.s3),
-              Row(
-                children: [
-                  if (saved == null) ...[
-                    TextButton(
-                      style: TextButton.styleFrom(foregroundColor: t.textMid),
-                      onPressed: () => setState(() => m.discarded.add(d)),
-                      child: const Text('Discard'),
-                    ),
-                    TextButton(onPressed: () => _edit(m, d), child: const Text('Edit')),
-                    const SizedBox(width: AppTokens.s2),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: SizedBox(
-                          width: 112,
-                          height: 44,
-                          child: GradientButton(label: 'Save', glow: false, onPressed: () => _save(m, d)),
+              if (saved == null)
+                // Discard and Edit on the left, Save on the right; at large text sizes Save moves to its own
+                // line instead of overflowing (review fix, 2026-11-13).
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: AppTokens.s2,
+                  children: [
+                    Wrap(
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(foregroundColor: t.textMid),
+                          onPressed: busy ? null : () => _setDraft(d, const DraftDiscarded()),
+                          child: const Text('Discard'),
                         ),
+                        TextButton(onPressed: busy ? null : () => _edit(d), child: const Text('Edit')),
+                      ],
+                    ),
+                    SizedBox(
+                      width: scale.scale(84) + 28,
+                      height: scale.scale(16) + 28,
+                      child: GradientButton(
+                        label: busy ? 'Saving…' : 'Save',
+                        glow: false,
+                        onPressed: busy ? null : () => _save(d),
                       ),
                     ),
-                  ] else ...[
+                  ],
+                )
+              else
+                Row(
+                  children: [
                     const SizedBox(width: AppTokens.s1),
                     Icon(Icons.check_circle, color: t.success, size: 20),
                     const SizedBox(width: AppTokens.s2),
-                    Text('Saved', style: t.label.copyWith(color: t.success)),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () async {
-                        await s.deleteTxn(saved);
-                        if (mounted) setState(() => m.saved.remove(d));
-                      },
-                      child: const Text('Undo'),
+                    Expanded(
+                      child: Text('Saved', style: t.label.copyWith(color: t.success)),
                     ),
+                    TextButton(onPressed: () => _undo(d, saved), child: const Text('Undo')),
                   ],
-                ],
-              ),
+                ),
             ],
           ),
         ),
@@ -400,8 +555,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
 /// The round gradient mic button. While listening it turns red with a stronger glow and shows a stop icon.
 class _MicButton extends StatelessWidget {
   final bool listening;
+
+  /// Starting up or stopping: taps are ignored by the screen, and the button says so.
+  final bool busy;
   final VoidCallback onPressed;
-  const _MicButton({required this.listening, required this.onPressed});
+  const _MicButton({required this.listening, required this.busy, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -445,7 +603,14 @@ class _MicButton extends StatelessWidget {
               onTap: onPressed,
               child: SizedBox.square(
                 dimension: 56,
-                child: Icon(listening ? Icons.stop_rounded : Icons.mic, color: on, size: 26),
+                child: busy
+                    ? Center(
+                        child: SizedBox.square(
+                          dimension: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: on),
+                        ),
+                      )
+                    : Icon(listening ? Icons.stop_rounded : Icons.mic, color: on, size: 26),
               ),
             ),
           ),

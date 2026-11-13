@@ -23,9 +23,17 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
-  int? _touchedPie;
+  /// The donut slice held down, with the month and account it was chosen in (audit #14, 2026-11-13). A
+  /// different month or account makes it void, so the centre never names a slice of another view.
+  ({Month month, String? account, int index})? _pie;
 
-  bool _validPie(MonthSummary cur) => _touchedPie != null && _touchedPie! >= 0 && _touchedPie! < cur.byCategory.length;
+  /// The held slice's index in [cur], or null.
+  int? _touchedPie(AppState s, MonthSummary cur) => switch (_pie) {
+    (:final month, :final account, :final index)
+        when month == cur.month && account == s.selectedAccount && index >= 0 && index < cur.byCategory.length =>
+      index,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +169,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
   }
 
   Widget _donut(AppState s, AppTokens t, MonthSummary cur) {
-    final selected = _validPie(cur);
+    final touched = _touchedPie(s, cur);
     return SizedBox(
       height: 200,
       child: Stack(
@@ -175,12 +183,12 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
               pieTouchData: PieTouchData(
                 touchCallback: (e, r) {
                   if (!e.isInterestedForInteractions || r?.touchedSection == null) {
-                    setState(() => _touchedPie = null);
+                    setState(() => _pie = null);
                     return;
                   }
                   // -1 = the hole in the middle / gaps between slices
                   final i = r!.touchedSection!.touchedSectionIndex;
-                  setState(() => _touchedPie = i < 0 ? null : i);
+                  setState(() => _pie = i < 0 ? null : (month: cur.month, account: s.selectedAccount, index: i));
                 },
               ),
               sections: [
@@ -188,7 +196,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                   PieChartSectionData(
                     value: e.value,
                     color: t.catColor(s.cat(e.key)),
-                    radius: _touchedPie == i ? 20 : 14,
+                    radius: touched == i ? 20 : 14,
                     showTitle: false,
                   ),
               ],
@@ -200,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  selected ? s.cat(cur.byCategory.keys.elementAt(_touchedPie!)).name : 'Total',
+                  touched != null ? s.cat(cur.byCategory.keys.elementAt(touched)).name : 'Total',
                   style: t.caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -210,7 +218,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    money(selected ? cur.byCategory.values.elementAt(_touchedPie!) : cur.spent),
+                    money(touched != null ? cur.byCategory.values.elementAt(touched) : cur.spent),
                     style: t.amount.copyWith(fontSize: 20),
                   ),
                 ),

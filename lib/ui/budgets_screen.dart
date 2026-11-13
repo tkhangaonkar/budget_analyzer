@@ -39,7 +39,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> with MonthSelection {
     double? current,
     double average,
   ) async {
-    final v = await showModalBottomSheet<double>(
+    final r = await showModalBottomSheet<BudgetSheetResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -52,8 +52,14 @@ class _BudgetsScreenState extends State<BudgetsScreen> with MonthSelection {
         average: average,
       ),
     );
-    if (v == null) return;
-    await s.setBudget(key, v < 0 ? null : v);
+    switch (r ?? const BudgetCancelled()) {
+      case BudgetCancelled():
+        return;
+      case BudgetRemoved():
+        await s.setBudget(key, null);
+      case BudgetSet(:final amount):
+        await s.setBudget(key, amount);
+    }
   }
 
   @override
@@ -328,8 +334,28 @@ class _BudgetRow extends StatelessWidget {
   }
 }
 
+/// What the budget sheet closed with (2026-11-13; before, one double: the limit, -1 to remove, or null).
+sealed class BudgetSheetResult {
+  const BudgetSheetResult();
+}
+
+/// Cancel, or the sheet was dismissed (it pops nothing then).
+class BudgetCancelled extends BudgetSheetResult {
+  const BudgetCancelled();
+}
+
+class BudgetRemoved extends BudgetSheetResult {
+  const BudgetRemoved();
+}
+
+/// A new monthly limit, always more than zero.
+class BudgetSet extends BudgetSheetResult {
+  final double amount;
+  const BudgetSet(this.amount);
+}
+
 /// The edit sheet: a large amount field, a suggestion pill, Save, and Remove when a limit exists.
-/// Pops the new limit, -1 to remove it, or nothing.
+/// Pops a [BudgetSheetResult].
 class _BudgetSheet extends StatefulWidget {
   final String name;
   final IconData icon;
@@ -370,7 +396,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
       setState(() => _error = 'Use Remove to clear the limit');
       return;
     }
-    Navigator.pop(context, v);
+    Navigator.pop<BudgetSheetResult>(context, BudgetSet(v));
   }
 
   @override
@@ -447,12 +473,15 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 children: [
                   if (widget.current != null)
                     TextButton(
-                      onPressed: () => Navigator.pop(context, -1.0),
+                      onPressed: () => Navigator.pop<BudgetSheetResult>(context, const BudgetRemoved()),
                       style: TextButton.styleFrom(foregroundColor: t.danger),
                       child: const Text('Remove'),
                     ),
                   const Spacer(),
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                  TextButton(
+                    onPressed: () => Navigator.pop<BudgetSheetResult>(context, const BudgetCancelled()),
+                    child: const Text('Cancel'),
+                  ),
                 ],
               ),
             ],

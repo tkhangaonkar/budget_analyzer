@@ -22,68 +22,92 @@ Future<Uint8List?> _pickPdf() async {
 @visibleForTesting
 Future<Uint8List?> Function() pickStatementPdf = _pickPdf;
 
+/// Reads a statement PDF (in an isolate). Tests replace it to control when reading finishes.
+@visibleForTesting
+Future<ParseResult> Function(Uint8List bytes, {String? password}) readStatementPdf = parseStatementPdf;
+
+/// Where the import flow is (state machine audit #8, 2026-11-13). There is one import at a time: a tap
+/// on Import while one runs is ignored. Changed only by `_setImportPhase`.
+enum ImportPhase { idle, picking, reading, askingPassword, importing, showingResult }
+
+ImportPhase _importPhase = ImportPhase.idle;
+
+/// The import flow's phase, for tests.
+@visibleForTesting
+ImportPhase get importPhase => _importPhase;
+
+void _setImportPhase(ImportPhase next) => _importPhase = next;
+
+/// Imports a statement: pick a PDF, read it (asking for its password if needed), add its payments and show
+/// what happened. The dialogs and sheets are shown on the root navigator, which outlives the screen that
+/// started the import (the empty Dashboard is replaced as soon as the first payments arrive, review F2), so
+/// a statement that was read is always imported and its summary shown.
 Future<void> importStatement(BuildContext context) async {
+  if (_importPhase != ImportPhase.idle) return;
+  _setImportPhase(ImportPhase.picking);
+  try {
+    await _import(context);
+  } finally {
+    _setImportPhase(ImportPhase.idle);
+  }
+}
+
+Future<void> _import(BuildContext context) async {
   final state = context.read<AppState>();
-  // The shell outlives the screen that started the import: the empty Dashboard is replaced as soon as the
-  // first payments arrive, so the summary is shown from the shell when [context] is gone (review F2).
+  final nav = Navigator.of(context, rootNavigator: true);
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final shell = HomeShellState.maybeOf(context);
-  final bytes = await pickStatementPdf();
-  if (bytes == null || !context.mounted) return;
+  void say(String text) => messenger?.showSnackBar(SnackBar(content: Text(text)));
+
+  final Uint8List? bytes;
+  try {
+    bytes = await pickStatementPdf();
+  } catch (e) {
+    say('Could not open the file: $e');
+    return;
+  }
+  if (bytes == null || !nav.mounted) return;
 
   String? password;
   ParseResult? result;
   while (result == null) {
     try {
-      result = await _withProgress(context, parseStatementPdf(bytes, password: password));
+      _setImportPhase(ImportPhase.reading);
+      result = await _withProgress(nav, readStatementPdf(bytes, password: password));
     } on PdfPasswordRequired catch (e) {
-      if (!context.mounted) return;
-      password = await _askPassword(context, e.wrongPassword);
+      if (!nav.mounted) return;
+      _setImportPhase(ImportPhase.askingPassword);
+      password = await _askPassword(nav.context, e.wrongPassword);
       if (password == null) return;
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not read this PDF: $e')));
-      }
+      say('Could not read this PDF: $e');
       return;
     }
-    if (!context.mounted) return;
   }
   state.setImportDebug(result.debugLines);
+  if (!nav.mounted) return;
   if (result.rows.isEmpty) {
-    final readable = result.debugLines.length > 3;
+    _setImportPhase(ImportPhase.showingResult);
     final show = await showGlassSheet<bool>(
-      context: context,
-      builder: (c) => _NoRowsSheet(readable: readable),
+      context: nav.context,
+      builder: (c) => _NoRowsSheet(readable: result!.debugLines.length > 3),
     );
-    if (show == true && context.mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => ImportDebugScreen(lines: result!.debugLines)),
-      );
+    if (show == true && nav.mounted) {
+      await nav.push(MaterialPageRoute<void>(builder: (_) => ImportDebugScreen(lines: result!.debugLines)));
     }
     return;
   }
+  _setImportPhase(ImportPhase.importing);
   final summary = await state.importParsed(result);
-  final Future<bool?> sheet;
-  if (context.mounted) {
-    sheet = showGlassSheet<bool>(
-      context: context,
-      builder: (c) => ImportSummarySheet(summary: summary),
-    );
-  } else if (shell != null && shell.mounted) {
-    sheet = showGlassSheet<bool>(
-      context: shell.context,
-      builder: (c) => ImportSummarySheet(summary: summary),
-    );
-  } else {
-    return;
-  }
-  final review = await sheet;
+  if (!nav.mounted) return;
+  _setImportPhase(ImportPhase.showingResult);
+  final review = await showGlassSheet<bool>(
+    context: nav.context,
+    builder: (c) => ImportSummarySheet(summary: summary),
+  );
   if (review != true) return;
-  if (shell != null && shell.mounted) {
-    shell.openTransactions(uncategorizedOnly: true);
-  } else if (context.mounted) {
-    HomeShellState.maybeOf(context)?.openTransactions(uncategorizedOnly: true);
-  }
+  final home = shell != null && shell.mounted ? shell : (context.mounted ? HomeShellState.maybeOf(context) : null);
+  home?.openTransactions(uncategorizedOnly: true);
 }
 
 class _NoRowsSheet extends StatelessWidget {
@@ -205,36 +229,37 @@ class ImportSummarySheet extends StatelessWidget {
   }
 }
 
-Future<T> _withProgress<T>(BuildContext context, Future<T> f) async {
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) {
-        final t = AppTokens.of(c);
-        return PopScope(
-          canPop: false,
-          child: Dialog(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTokens.s6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3)),
-                  const SizedBox(width: AppTokens.s4),
-                  Flexible(child: Text('Reading statement…', style: t.title)),
-                ],
-              ),
+/// Shows "Reading statement…" on [nav] while [f] runs. The dialog's own route is removed afterwards, so it
+/// closes whatever was opened or closed meanwhile.
+Future<T> _withProgress<T>(NavigatorState nav, Future<T> f) async {
+  final route = DialogRoute<void>(
+    context: nav.context,
+    barrierDismissible: false,
+    builder: (c) {
+      final t = AppTokens.of(c);
+      return PopScope(
+        canPop: false,
+        child: Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(AppTokens.s6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+                const SizedBox(width: AppTokens.s4),
+                Flexible(child: Text('Reading statement…', style: t.title)),
+              ],
             ),
           ),
-        );
-      },
-    ),
+        ),
+      );
+    },
   );
+  unawaited(nav.push(route));
   try {
     return await f;
   } finally {
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    if (nav.mounted && route.isActive) nav.removeRoute(route);
   }
 }
 

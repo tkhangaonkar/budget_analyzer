@@ -116,17 +116,53 @@ class _AccountPill extends StatelessWidget {
   }
 }
 
-/// Keeps a selected month valid as data changes; defaults to latest month with data.
-mixin MonthSelection<T extends StatefulWidget> on State<T> {
-  Month? _month;
-  Month currentMonth(AppState s) {
-    final ms = s.months;
-    if (ms.isEmpty) return Month.of(DateTime.now());
-    if (_month == null || !ms.contains(_month)) _month = ms.last;
-    return _month!;
-  }
+/// Which month a screen shows (state machine audit #10, 2026-11-13). Before, "follow the latest month"
+/// turned into a fixed pick on the first build, so importing a newer statement left screens on the old month.
+sealed class MonthChoice {
+  const MonthChoice();
+}
 
-  void setMonth(Month m) => setState(() => _month = m);
+/// Show the newest month with data, whichever that is as data changes.
+class FollowLatest extends MonthChoice {
+  const FollowLatest();
+}
+
+/// The user chose [month]. While it has no data (deleted, or another account selected) the nearest month
+/// with data shows; the choice is kept, so it comes back when its data does.
+class PickedMonth extends MonthChoice {
+  final Month month;
+  const PickedMonth(this.month);
+}
+
+/// The month to show for [choice] among [months] (sorted, oldest first). The nearest month wins; between two
+/// equally near ones, the newer. No data: this month.
+Month resolveMonth(MonthChoice choice, List<Month> months, {DateTime? now}) {
+  if (months.isEmpty) return Month.of(now ?? DateTime.now());
+  switch (choice) {
+    case FollowLatest():
+      return months.last;
+    case PickedMonth(:final month):
+      if (months.contains(month)) return month;
+      int index(Month m) => m.year * 12 + m.month;
+      var best = months.last;
+      for (final m in months) {
+        final d = (index(m) - index(month)).abs(), bd = (index(best) - index(month)).abs();
+        if (d < bd || (d == bd && m.compareTo(best) > 0)) best = m;
+      }
+      return best;
+  }
+}
+
+/// Keeps a screen's month valid as data changes; follows the latest month until the user picks one.
+mixin MonthSelection<T extends StatefulWidget> on State<T> {
+  MonthChoice _choice = const FollowLatest();
+  Month currentMonth(AppState s) => resolveMonth(_choice, s.months);
+
+  /// The one place the choice changes. Picking the newest month means "follow the latest" again.
+  void setMonth(Month m) {
+    final ms = context.read<AppState>().months;
+    setState(() => _choice = ms.isNotEmpty && m == ms.last ? const FollowLatest() : PickedMonth(m));
+  }
 }
 
 /// A centred message for a screen with nothing to show yet.
