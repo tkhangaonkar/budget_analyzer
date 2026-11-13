@@ -91,7 +91,29 @@ the new types).
   in `setState` (Save visibly disabled) and errors are shown; the budget sheet pops a sealed `BudgetSheetResult`
   (cancelled/removed/set) instead of -1.
 
-Rendered at 360x640 and 412x915, text scale 1.5, dark and light (scratch render, not committed).
+Correction (2026-11-13, review): that commit's note said the screens were rendered at 360x640 and 412x915, text
+scale 1.5, dark and light. The render did not scroll the add/edit screen, so it missed that its detail rows threw
+"Trailing widget consumes the entire tile width" at 1.5x, and that the voice draft row overflowed by 18 px at
+360 / 1.5x. Both were older than the branch.
+
+### Review fixes (2026-11-13)
+
+An independent review of `fix107-b` asked for three changes, made in the commit that adds this section; each has a
+test in `test/state_machines_test.dart` that failed before it:
+
+- **Voice: spoken words dropped after Stop.** The Android plugin sends `notListening`/`done` before the final
+  result, so the mic was already ready and the result was ignored. Each listen now has a session number; its
+  final words are handled once whatever the mic state, and results of an older session are ignored. Tests cover
+  Stop → notListening → done → final and final → notListening.
+- **Add/edit: Back during a save** let the save's pop close the screen below (the shell, or the voice screen).
+  Back is blocked (`PopScope`) while saving, and the save pops only if its route is still current. Tests from the
+  shell and from Voice → Edit.
+- **Large text.** The edit screen's detail rows are a badge plus a `Wrap` of title and value (the value moves
+  below the title when it does not fit), and its dropdowns are as wide as their longest item but never wider than
+  the row, with an ellipsis. The voice draft card shrinks the amount to fit and moves Save to its own line when
+  needed; the Save width grows with the text scale. Tests at 360x640 and 412x915 with text scale 1.0, 1.5 and 2.0
+  scroll the whole edit screen and save a voice draft. Rendered afterwards (edit screen scrolled to the end with
+  "Saving…", voice cards) at both sizes, 1.5x and 2.0x, dark and light, and looked at.
 
 Related: [grey-screen-in-release.md](grey-screen-in-release.md), [design-system.md](design-system.md),
 [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).

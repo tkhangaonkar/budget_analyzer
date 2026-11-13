@@ -240,6 +240,119 @@ void main() {
     expect(speech.listens, 0);
   });
 
+  // Review fix (2026-11-13): Android reports notListening/done before the final words after a Stop.
+  for (final finalFirst in [false, true]) {
+    testWidgets('voice mic: final words are kept when they arrive ${finalFirst ? 'before' : 'after'} the stop status', (
+      tester,
+    ) async {
+      _phone(tester);
+      final s = await _state(tester);
+      final speech = _FakeSpeech();
+      await tester.pumpWidget(_app(s, VoiceScreen(speech: speech)));
+      await tester.tap(find.byTooltip('Speak'));
+      await tester.pump();
+      speech.init!.complete(true);
+      await tester.pump();
+      speech.result!('tea', false);
+      await tester.pump();
+      if (finalFirst) {
+        speech.result!('tea 20', true);
+        speech.status!('notListening');
+      } else {
+        await tester.tap(find.byTooltip('Stop listening'));
+        await tester.pump();
+        speech.status!('notListening');
+        speech.status!('done');
+        await tester.pump();
+        expect(find.byTooltip('Speak'), findsOneWidget);
+        speech.result!('tea 20', true);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Got it – check and save:'), findsOneWidget);
+      expect(find.text('tea 20'), findsOneWidget);
+      // A late duplicate final result for the same session adds nothing.
+      speech.result!('tea 20', true);
+      await tester.pumpAndSettle();
+      expect(find.text('Got it – check and save:'), findsOneWidget);
+    });
+  }
+
+  // Review fix (2026-11-13): Back during a save used to let the save's pop close the screen below.
+  testWidgets('edit screen: Back while saving is ignored, and the shell below stays', (tester) async {
+    _phone(tester);
+    final s = await _state(tester);
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: s, child: const BudgetApp()));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(HomeShell)))
+        .push(MaterialPageRoute<void>(builder: (_) => const TxnEditScreen(amount: 50, payee: 'Tea')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await _waitFor(tester, () => find.byType(TxnEditScreen).evaluate().isEmpty);
+    await _settleIo(tester);
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(_manual(s), hasLength(1));
+  });
+
+  testWidgets('voice Edit: Back while saving keeps the voice screen and links the payment', (tester) async {
+    _phone(tester);
+    final s = await _state(tester);
+    await tester.pumpWidget(_app(s, VoiceScreen(speech: _FakeSpeech())));
+    await tester.enterText(find.byType(TextField), 'tea 20');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await _waitFor(tester, () => find.text('Saved').evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.byType(VoiceScreen), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+    expect(_manual(s), hasLength(1));
+  });
+
+  // Review fix (2026-11-13): large text sizes.
+  for (final size in const [Size(360, 640), Size(412, 915)]) {
+    for (final scale in const [1.0, 1.5, 2.0]) {
+      testWidgets('layout at ${size.width.toInt()}x${size.height.toInt()}, text x$scale: edit screen and voice card', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size * 3;
+        tester.view.devicePixelRatio = 3;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final s = await _state(tester);
+        await tester.pumpWidget(_app(s, const TxnEditScreen(amount: 1234.5, payee: 'Big Bazaar Hypermarket')));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 8; i++) {
+          await tester.drag(find.byType(ListView), const Offset(0, -200));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+        final list = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+        expect(list.pixels, list.maxScrollExtent, reason: 'every row was laid out');
+
+        await tester.pumpWidget(_app(s, VoiceScreen(speech: _FakeSpeech())));
+        await tester.enterText(find.byType(TextField), 'spent 1250 on groceries at DMart and auto 60');
+        await tester.testTextInput.receiveAction(TextInputAction.send);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Save').first);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await _waitFor(tester, () => find.text('Saved').evaluate().isNotEmpty);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   // #7
   group('app lock', () {
     tearDown(() => TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed));

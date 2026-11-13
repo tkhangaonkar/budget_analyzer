@@ -187,10 +187,17 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
   }
 
+  /// The current listening session. Each listen gets a new number; its final words are handled once, even
+  /// when they arrive after Stop, "notListening" or "done" (Android sends those statuses before the final
+  /// result, review fix 2026-11-13). Results of an older session are ignored.
+  int _session = 0;
+  int _handledSession = 0;
+
   Future<void> _listen() async {
+    final session = ++_session;
     _setMic(MicState.listening);
     try {
-      await _speech.listen(onResult: _onResult);
+      await _speech.listen(onResult: (words, isFinal) => _onResult(session, words, isFinal));
     } catch (e) {
       if (!mounted) return;
       _setMic(MicState.ready);
@@ -213,11 +220,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
   }
 
-  void _onResult(String words, bool isFinal) {
-    if (!mounted || !_listening) return; // a Stop still delivers the final words
-    setState(() => _partial = words);
+  void _onResult(int session, String words, bool isFinal) {
+    if (!mounted || session != _session || session == _handledSession) return;
+    if (_listening) setState(() => _partial = words);
     if (isFinal && words.trim().isNotEmpty) {
-      _setMic(MicState.ready);
+      _handledSession = session;
+      if (_listening) _setMic(MicState.ready);
       _handle(words);
     }
   }
@@ -446,6 +454,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final state = _draft(d);
     final saved = state is DraftSaved ? state.txn : null;
     final busy = state is DraftSaving;
+    final scale = MediaQuery.textScalerOf(context);
     final cat = d.category == null ? null : s.cat(d.category!);
     return Padding(
       padding: const EdgeInsets.only(top: AppTokens.s2),
@@ -482,45 +491,59 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                   ),
                   const SizedBox(width: AppTokens.s2),
-                  MoneyText(d.amount, credit: !d.isDebit, style: const TextStyle(fontSize: 17)),
+                  // Large text sizes shrink the amount rather than overflow the card (review fix, 2026-11-13).
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: MoneyText(d.amount, credit: !d.isDebit, style: const TextStyle(fontSize: 17)),
+                    ),
+                  ),
                   const SizedBox(width: AppTokens.s1),
                 ],
               ),
               const SizedBox(height: AppTokens.s3),
-              Row(
-                children: [
-                  if (saved == null) ...[
-                    TextButton(
-                      style: TextButton.styleFrom(foregroundColor: t.textMid),
-                      onPressed: busy ? null : () => _setDraft(d, const DraftDiscarded()),
-                      child: const Text('Discard'),
-                    ),
-                    TextButton(onPressed: busy ? null : () => _edit(d), child: const Text('Edit')),
-                    const SizedBox(width: AppTokens.s2),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: SizedBox(
-                          width: 112,
-                          height: 44,
-                          child: GradientButton(
-                            label: busy ? 'Saving…' : 'Save',
-                            glow: false,
-                            onPressed: busy ? null : () => _save(d),
-                          ),
+              if (saved == null)
+                // Discard and Edit on the left, Save on the right; at large text sizes Save moves to its own
+                // line instead of overflowing (review fix, 2026-11-13).
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: AppTokens.s2,
+                  children: [
+                    Wrap(
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(foregroundColor: t.textMid),
+                          onPressed: busy ? null : () => _setDraft(d, const DraftDiscarded()),
+                          child: const Text('Discard'),
                         ),
+                        TextButton(onPressed: busy ? null : () => _edit(d), child: const Text('Edit')),
+                      ],
+                    ),
+                    SizedBox(
+                      width: scale.scale(84) + 28,
+                      height: scale.scale(16) + 28,
+                      child: GradientButton(
+                        label: busy ? 'Saving…' : 'Save',
+                        glow: false,
+                        onPressed: busy ? null : () => _save(d),
                       ),
                     ),
-                  ] else ...[
+                  ],
+                )
+              else
+                Row(
+                  children: [
                     const SizedBox(width: AppTokens.s1),
                     Icon(Icons.check_circle, color: t.success, size: 20),
                     const SizedBox(width: AppTokens.s2),
-                    Text('Saved', style: t.label.copyWith(color: t.success)),
-                    const Spacer(),
+                    Expanded(
+                      child: Text('Saved', style: t.label.copyWith(color: t.success)),
+                    ),
                     TextButton(onPressed: () => _undo(d, saved), child: const Text('Undo')),
                   ],
-                ],
-              ),
+                ),
             ],
           ),
         ),
