@@ -8,7 +8,12 @@ import '../models/models.dart';
 import 'txn_sheet.dart';
 import 'theme.dart';
 
-/// Add a new transaction, or edit an existing one ([txn] != null).
+/// Where the edit screen's save is (state machine audit #4, 2026-11-13). Changed only in
+/// `_TxnEditScreenState._go`: editing → saving → done, or saving → editing when the save fails.
+enum EditPhase { editing, saving, done }
+
+/// Add a new transaction, or edit an existing one ([txn] != null). Pops the saved [Txn] (the new one, or
+/// [txn] after the edit), or nothing when left without saving.
 class TxnEditScreen extends StatefulWidget {
   final Txn? txn;
   final double? amount;
@@ -42,6 +47,18 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
   late TxnKind _kind;
   late String _account;
   bool _kindTouched = false;
+  EditPhase _phase = EditPhase.editing;
+
+  /// The one place [_phase] changes. Only the moves of the save flow are allowed.
+  void _go(EditPhase next) {
+    final ok = switch ((_phase, next)) {
+      (EditPhase.editing, EditPhase.saving) || (EditPhase.saving, EditPhase.editing) => true,
+      (EditPhase.saving, EditPhase.done) => true,
+      _ => false,
+    };
+    assert(ok, 'TxnEditScreen: $_phase -> $next');
+    if (ok && mounted) setState(() => _phase = next);
+  }
 
   @override
   void initState() {
@@ -69,36 +86,49 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    // A second tap while the first save runs does nothing: one tap, one payment (audit #4).
+    if (_phase != EditPhase.editing || !_form.currentState!.validate()) return;
     final s = context.read<AppState>();
     final amount = double.parse(_amount.text.replaceAll(',', '').trim());
     final note = _note.text.trim().isEmpty ? null : _note.text.trim();
     final t = widget.txn;
-    if (t == null) {
-      await s.addManual(
-        date: _date,
-        amount: amount,
-        isDebit: _isDebit,
-        payee: _payee.text,
-        note: note,
-        category: _category,
-        kind: _kindTouched ? _kind : null,
-        account: _account,
-      );
-    } else {
-      await s.updateTxn(
-        t,
-        date: _date,
-        amount: amount,
-        isDebit: _isDebit,
-        payee: _payee.text,
-        note: note,
-        category: _category ?? t.category,
-        kind: _kind,
-        account: _account,
-      );
+    _go(EditPhase.saving);
+    final Txn saved;
+    try {
+      if (t == null) {
+        saved = await s.addManual(
+          date: _date,
+          amount: amount,
+          isDebit: _isDebit,
+          payee: _payee.text,
+          note: note,
+          category: _category,
+          kind: _kindTouched ? _kind : null,
+          account: _account,
+        );
+      } else {
+        await s.updateTxn(
+          t,
+          date: _date,
+          amount: amount,
+          isDebit: _isDebit,
+          payee: _payee.text,
+          note: note,
+          category: _category ?? t.category,
+          kind: _kind,
+          account: _account,
+        );
+        saved = t;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _go(EditPhase.editing);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      return;
     }
-    if (mounted) Navigator.pop(context, true);
+    if (!mounted) return;
+    _go(EditPhase.done);
+    Navigator.pop(context, saved);
   }
 
   Future<void> _pickDate() async {
@@ -268,7 +298,11 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
             AppTokens.s4,
             AppTokens.s3 + MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: GradientButton(label: 'Save', icon: Icons.check, onPressed: _save),
+          child: GradientButton(
+            label: _phase == EditPhase.editing ? 'Save' : 'Saving…',
+            icon: Icons.check,
+            onPressed: _phase == EditPhase.editing ? _save : null,
+          ),
         ),
       ),
     );
