@@ -105,5 +105,62 @@ implementation in tkhangaonkar/budget_analyzer@1f6196b on branch `wp-lane-a` (20
 - The account filter (`selectedAccount`) is not saved; it is derived so it always names an account that still has
   payments, and a stale one is dropped at the next save.
 
+## 2026-11-13: automatic backups to a chosen folder (branch `feat-auto-backup`)
+
+On 2026-11-13 the owner asked for automatic backups. As of tkhangaonkar/budget_analyzer@4ce986f:
+
+- **Folder.** More → Backup → "Choose backup folder" opens Android's Storage Access Framework folder picker
+  (`ACTION_OPEN_DOCUMENT_TREE`) and keeps a persisted read/write URI grant, so the owner can pick Downloads or
+  a Google-Drive-synced folder. No permission was added: `android/app/src/main/AndroidManifest.xml` is unchanged
+  (still only `USE_BIOMETRIC` and `RECORD_AUDIO`, no `INTERNET`), and the plugins' own manifests declare none.
+- **Package choice.** `saf_util` 3.1.1 (picker, persisted-permission check, list, delete) and `saf_stream`
+  4.0.3 (read and write bytes), both by flutter-cavalry.com: released 2026-09-30 and 2026-10-21, 150+/160 pub
+  points, ~20k and ~33k downloads a month, BSD-3, Kotlin, no network code. `shared_storage` was discontinued
+  (last release 2024-02) and `docman` had no release since 2025-01. A hand-written Kotlin MethodChannel was not
+  needed. Both sit behind `BackupFolder` (`lib/data/backup.dart`); tests use a fake.
+- **When.** `AutoBackup.run` backs up when the app starts (after `load`) or comes back to the front and the
+  last backup is over 24 hours old (a clock set back also counts as due), right after an import that added
+  payments and was saved, and on "Back up now". Files are `budget_backup_YYYY-MM-DD_HHMM.json`, the same JSON
+  as "Share a backup file" (formerly "Back up data"), so restore validates them unchanged. After a write the
+  newest 7 files matching `^budget_backup_\d{4}-\d{2}-\d{2}_\d{4}\.json$` are kept; nothing else is ever deleted
+  (the shared file `budget_backup_YYYY-MM-DD.json` does not match).
+- **Never.** Two runs at once (a request while one runs returns busy), before `load` finishes, after a
+  read-only start, or with no payments when the folder already has an app backup or a backup time is recorded
+  (a startedEmpty start cannot push good backups out). Backups run in the background; nothing waits for them.
+- **State.** `BackupState` is a sealed type: `BackupNotConfigured`, `BackupIdle(folder, lastAt)`,
+  `BackupRunning`, `BackupFailed(folder, lastAt, failure, detail)` with failure `permissionLost`,
+  `folderMissing` or `writeFailed`. `BackupState.next` is the only transition function and
+  `AppState.applyBackupEvent` the only place it is applied. A failure shows `BackupProblemBanner` (More and
+  Dashboard) with "Choose folder again"; choosing a folder backs up at once.
+- **Data file.** It gains an optional `backup` object (`uri`, `name`, `lastAt`, `failure`, `detail`). A file
+  without it, or with a malformed one, loads as not configured; a running backup is saved as idle. Backups
+  (shared or automatic) leave the key out, and restoring a backup keeps this phone's folder setting. The
+  acceptance rule (int `v`, list `txns`) is unchanged, so a foreign file is still rejected.
+- **Restore.** With a folder, "Restore from backup" lists the folder's `budget_backup_*.json` files (newest
+  first) and "Choose another file" (the old file picker); the chosen file goes through `restoreBackup`.
+- Tests: `test/auto_backup_test.dart` (transitions, 24-hour rule, after-import trigger, rotation of 7 with
+  unrelated files kept, busy on a second run, not-loaded and read-only skip, empty skip, each failure, failure →
+  banner → choose again, `backup` round-trip and old files, restore, and renders of the section at 360x640 and
+  412x915 with 1.5x text in dark and light).
+- Not checked on a phone: the SAF calls themselves only run on Android; CI builds the APK.
+
+### Review fixes (2026-11-13, PR #4)
+
+An independent review of tkhangaonkar/budget_analyzer@4ce986f found three problems; each has a test in the
+"review fixes" group of `test/auto_backup_test.dart` that failed on 4ce986f (fixes in the commit that adds
+this note):
+
+- **Partial files.** saf_stream's `overwrite: true` truncates the existing file in place, so a kill mid-write
+  left a truncated file with a backup name (counted in the 7, offered by restore), and a second run in the same
+  minute truncated that minute's good file. Now each backup is written as `<name>.partial`, read back, compared
+  byte for byte and checked with the restore parser, then renamed (saf_util `rename`). An existing final name is
+  never replaced: the new file gets `-2`, `-3`… (`..._HHMM-2.json`, still matched by rotation). Leftover
+  `.partial` files are deleted at the next run; the restore list never shows them.
+- **Good backups rotated out.** After a `startedEmpty` start, automatic backups (daily, after import) wait
+  until the owner taps "Back up now" or restores a backup. Rotation also keeps the newest older backup that has
+  more payments than the one just written, beyond the 7.
+- **Lost requests while running.** Choosing a folder while a backup runs now waits for it, so the new folder
+  really takes effect; an after-import request that arrives while a backup runs is run once more after it.
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

@@ -44,6 +44,8 @@ dependencies:
   local_auth: ^3.0.2
   shared_preferences: ^2.5.6
   speech_to_text: ^7.5.0
+  saf_util: ^3.1.1
+  saf_stream: ^4.0.3
 
 dev_dependencies:
   flutter_test:

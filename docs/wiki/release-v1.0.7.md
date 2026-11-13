@@ -61,3 +61,14 @@ Each branch had an independent review on 2026-11-13; the required fixes were mad
 - Still open from [release-v1.0.6.md](release-v1.0.6.md): warn when app lock is on but the phone has no
   screen lock; duplicate category names; "Overspent in <Mon>" wraps at 360px; `_oddSep` accepts colon
   look-alikes; debug-only leftovers such as `ImportDebugScreen`.
+
+## Backlog added with automatic backups (2026-11-13, branch `feat-auto-backup`)
+
+- tkhangaonkar/budget_analyzer@4ce986f was only tested with a fake folder; try it on the owner's phone with a
+  Drive-synced folder and with the grant revoked in Settings.
+- A daily backup runs at start-up or resume only; there is no background job (WorkManager) while the app is
+  closed.
+- A Drive folder that is "available offline" only syncs when Drive does; the app cannot tell whether the copy
+  reached the cloud.
+- Delete all transactions followed by 7 days of use writes no backups (empty skip), which is intended, but More
+  does not say "skipped" for automatic runs.

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
+import '../data/backup.dart';
+import 'backup_section.dart';
 import 'theme.dart';
 
 /// The start-up notice: the data file was missing or damaged and the last good copy was loaded, or nothing
@@ -67,6 +69,7 @@ class SaveProblemBanner extends StatelessWidget {
 List<Widget> dataBanners(AppState s, {required Widget gap}) => [
   if (s.notSavingReason != null || s.saveError != null) ...[const SaveProblemBanner(), gap],
   if (s.showLoadNotice) ...[const LoadProblemBanner(), gap],
+  if (s.backupState is BackupFailed) ...[const BackupProblemBanner(), gap],
 ];
 
 class _Banner extends StatelessWidget {
