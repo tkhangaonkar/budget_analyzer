@@ -301,3 +301,11 @@ As of tkhangaonkar/budget_analyzer@898b470 (branch `fix-lock-categories`):
 
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [tooling-gate.md](tooling-gate.md), [ui-correctness-fixes.md](ui-correctness-fixes.md).
+
+## Busy and disabled states (2026-11-13)
+
+As of tkhangaonkar/budget_analyzer@2a9b843: buttons whose action is running are disabled through `GradientButton(onPressed: null)` (0.45 opacity,
+no glow) and may change their label ("Saving…" on the add/edit screen and voice drafts). The voice mic shows a
+small spinner in place of its icon while starting up or stopping, and the listening pill reads "Stopping…".
+Secondary text buttons (Discard, Edit) use their disabled colour while a draft saves. See
+[ui-correctness-fixes.md](ui-correctness-fixes.md).

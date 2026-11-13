@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
@@ -22,11 +23,11 @@ Future<void> main() async {
   final state = AppState();
   runApp(ChangeNotifierProvider.value(value: state, child: const BudgetApp()));
   // LockGate shows a spinner on the glow until this finishes. load() never throws (PLAN.md A1-23); a
-  // damaged file is reported through AppState.loadError, shown as a banner on the Dashboard.
+  // damaged file is reported through AppState.loadOutcome, shown as a banner on the Dashboard and in More.
   await state.load();
 }
 
-class BudgetApp extends StatelessWidget {
+class BudgetApp extends StatefulWidget {
   /// Overrides the saved Appearance setting ([AppState.themeMode], dark by default, docs/PLAN.md B1).
   /// Tests pass a mode to render a given theme; the app passes none.
   final ThemeMode? themeMode;
@@ -37,6 +38,20 @@ class BudgetApp extends StatelessWidget {
   const BudgetApp({super.key, this.themeMode, this.authenticate, this.now = DateTime.now});
 
   @override
+  State<BudgetApp> createState() => _BudgetAppState();
+}
+
+class _BudgetAppState extends State<BudgetApp> {
+  // Created before MaterialApp, so its Back handler is asked before the one that pops the Navigator.
+  final _backGuard = LockBackGuard();
+
+  @override
+  void dispose() {
+    _backGuard.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final saved = context.select<AppState, ThemeMode>((s) => s.themeMode);
     return MaterialApp(
@@ -44,23 +59,150 @@ class BudgetApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: themeMode ?? saved,
+      themeMode: widget.themeMode ?? saved,
       // The gate wraps the Navigator, so when locked it covers every route, sheet and dialog, and the
       // Navigator (with whatever was open) stays in the tree to come back on unlock.
       builder: (context, child) => GlowBackground(
-        child: LockGate(authenticate: authenticate, now: now, child: child ?? const SizedBox.shrink()),
+        child: LockGate(
+          authenticate: widget.authenticate,
+          now: widget.now,
+          backGuard: _backGuard,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: const HomeShell(),
     );
   }
 }
 
-/// Asks for fingerprint / screen lock when app lock is on.
+/// Ignores system Back (and the predictive back gesture) while the lock screen shows. Before 2026-11-13 Back
+/// went to the app's Navigator under the lock screen and closed the page there (backlog).
+///
+/// The binding asks its observers in the order they were added, and MaterialApp's own observer pops the
+/// Navigator, so this one must be created before MaterialApp is built ([BudgetApp] does).
+class LockBackGuard with WidgetsBindingObserver {
+  /// Set by [LockGate] on every build.
+  bool locked = false;
+
+  LockBackGuard() {
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void dispose() => WidgetsBinding.instance.removeObserver(this);
+
+  @override
+  Future<bool> didPopRoute() async => locked;
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) => locked;
+}
+
+/// Whether the lock screen's system prompt is due to open by itself, open, or closed (cancelled or failed).
+enum LockPrompt { due, open, idle }
+
+/// The app lock (state machine audit #7, 2026-11-13). [LockGate] holds exactly one, and changes it only
+/// through [AppLockState.next].
+sealed class AppLockState {
+  const AppLockState();
+
+  /// The data is still loading: nothing is shown yet.
+  static const AppLockState loading = LockLoading();
+
+  /// The one transition function. Pure, so the rules read in one place:
+  /// - On start the setting decides: on → locked (the prompt opens by itself once), off → off.
+  /// - Turning App lock on while using the app (in More, or by restoring a backup with `lock: true`) keeps
+  ///   this session unlocked; it locks on the next start or after more than [LockGate.lockAfter] in the
+  ///   background. Turning it off unlocks.
+  /// - Only time spent unlocked in the background counts; the lifecycle changes a prompt causes do not.
+  /// - A prompt result only counts while that prompt is open.
+  AppLockState next(LockEvent e) => switch ((this, e)) {
+    (LockLoading(), LockLoaded(:final lockOn)) => lockOn ? const LockLocked(LockPrompt.due) : const LockOff(),
+    (LockLoading(), _) => this,
+    (_, LockLoaded()) => this,
+    (LockOff(), LockSettingChanged(lockOn: true)) => const LockUnlocked(),
+    (_, LockSettingChanged(lockOn: false)) => const LockOff(),
+    (_, LockSettingChanged()) => this,
+    (LockUnlocked(), LockWentToBackground(:final at)) => LockBackground(at),
+    (LockBackground(:final since), LockCameBack(:final at)) =>
+      at.difference(since) > LockGate.lockAfter ? const LockLocked(LockPrompt.due) : const LockUnlocked(),
+    (LockLocked(prompt: LockPrompt.due || LockPrompt.idle), LockPromptOpened()) => const LockLocked(LockPrompt.open),
+    (LockLocked(prompt: LockPrompt.open), LockPromptClosed(:final unlocked)) =>
+      unlocked ? const LockUnlocked() : const LockLocked(LockPrompt.idle),
+    _ => this,
+  };
+
+  /// Whether the app is covered by the lock screen.
+  bool get covers => this is LockLocked || this is LockLoading;
+}
+
+class LockLoading extends AppLockState {
+  const LockLoading();
+}
+
+/// App lock is off.
+class LockOff extends AppLockState {
+  const LockOff();
+}
+
+/// App lock is on and the app is covered. [prompt] says whether the system prompt is due, open or closed.
+class LockLocked extends AppLockState {
+  final LockPrompt prompt;
+  const LockLocked(this.prompt);
+}
+
+/// App lock is on and this session is unlocked.
+class LockUnlocked extends AppLockState {
+  const LockUnlocked();
+}
+
+/// Unlocked, and in the background [since] then.
+class LockBackground extends AppLockState {
+  final DateTime since;
+  const LockBackground(this.since);
+}
+
+/// What [AppLockState.next] reacts to.
+sealed class LockEvent {
+  const LockEvent();
+}
+
+/// The data finished loading with App lock [lockOn].
+class LockLoaded extends LockEvent {
+  final bool lockOn;
+  const LockLoaded(this.lockOn);
+}
+
+/// The App lock setting changed after loading (More, or a restored backup).
+class LockSettingChanged extends LockEvent {
+  final bool lockOn;
+  const LockSettingChanged(this.lockOn);
+}
+
+class LockWentToBackground extends LockEvent {
+  final DateTime at;
+  const LockWentToBackground(this.at);
+}
+
+class LockCameBack extends LockEvent {
+  final DateTime at;
+  const LockCameBack(this.at);
+}
+
+class LockPromptOpened extends LockEvent {
+  const LockPromptOpened();
+}
+
+class LockPromptClosed extends LockEvent {
+  final bool unlocked;
+  const LockPromptClosed({required this.unlocked});
+}
+
+/// Asks for fingerprint / screen lock when app lock is on. The rules are in [AppLockState.next].
 ///
 /// The system prompt opens by itself once per lock; after a cancel only the Unlock button asks again
-/// (PLAN.md A1-5). The app locks again only after more than [lockAfter] in the background. The lifecycle
-/// changes the prompt itself causes on Android (inactive, sometimes paused, then resumed) are not time in
-/// the background.
+/// (PLAN.md A1-5). The lifecycle changes the prompt itself causes on Android (inactive, sometimes paused,
+/// then resumed) are not time in the background. While locked, system Back does nothing, so it cannot close
+/// a page under the lock screen.
 class LockGate extends StatefulWidget {
   final Widget child;
 
@@ -71,24 +213,20 @@ class LockGate extends StatefulWidget {
   /// The time, for the background timer. Tests pass a fake clock.
   final DateTime Function() now;
 
+  /// Told whether the lock screen shows, so system Back can be ignored then. [BudgetApp] passes one.
+  final LockBackGuard? backGuard;
+
   static const lockAfter = Duration(minutes: 2);
-  const LockGate({super.key, required this.child, this.authenticate, this.now = DateTime.now});
+  const LockGate({super.key, required this.child, this.authenticate, this.now = DateTime.now, this.backGuard});
   @override
   State<LockGate> createState() => _LockGateState();
 }
 
 class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
-  bool _unlocked = false;
+  AppLockState _state = AppLockState.loading;
 
-  /// A prompt is open. While it is, lifecycle changes come from the prompt, not from leaving the app.
-  bool _asking = false;
-
-  /// The prompt opens by itself once per lock. After a cancel only the Unlock button asks again (PLAN.md A1-5).
-  bool _autoAsked = false;
-
-  /// When the app went to the background, while unlocked; cleared on every resume. Before 2026-11-06 the
-  /// pause time was never cleared, so any later resume (such as the one after the prompt closes) re-locked.
-  DateTime? _backgroundSince;
+  /// The App lock setting last seen, to tell a change of the setting from a rebuild.
+  bool? _lockSetting;
 
   @override
   void initState() {
@@ -99,42 +237,46 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.backGuard?.locked = false;
     super.dispose();
+  }
+
+  /// The one place [_state] changes. Opens the prompt (after this frame) when a lock makes it due.
+  void _send(LockEvent e, {bool rebuild = true}) {
+    final next = _state.next(e);
+    if (identical(next, _state)) return; // [AppLockState.next] returns `this` for "no change"
+    if (rebuild && mounted) {
+      setState(() => _state = next);
+    } else {
+      _state = next;
+    }
+    if (next case LockLocked(prompt: LockPrompt.due)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
-        // Only time spent unlocked counts: a locked app has nothing to re-lock, and the prompt pauses the
-        // activity on some phones.
-        if (_unlocked && !_asking) _backgroundSince ??= widget.now();
+        _send(LockWentToBackground(widget.now()));
       case AppLifecycleState.resumed:
-        final since = _backgroundSince;
-        _backgroundSince = null;
-        if (since != null && _unlocked && widget.now().difference(since) > LockGate.lockAfter) {
-          setState(() {
-            _unlocked = false;
-            _autoAsked = false;
-          });
-        }
+        _send(LockCameBack(widget.now()));
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
     }
   }
 
   Future<void> _auth() async {
-    if (_asking || _unlocked) return;
-    _asking = true;
+    if (!mounted || _state is! LockLocked || (_state as LockLocked).prompt == LockPrompt.open) return;
+    _send(const LockPromptOpened());
     var ok = false;
     try {
       ok = await (widget.authenticate ?? _systemAuth)();
     } catch (e) {
       debugPrint('Unlock failed: $e');
-    } finally {
-      _asking = false;
     }
-    if (mounted && ok) setState(() => _unlocked = true);
+    if (mounted) _send(LockPromptClosed(unlocked: ok));
   }
 
   static Future<bool> _systemAuth() async {
@@ -161,16 +303,21 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (!s.loaded) {
+    // The setting is read here, where the gate learns of every change; the transition runs without a
+    // second setState because this build already shows its result.
+    if (s.loaded && _lockSetting == null) {
+      _send(LockLoaded(s.appLock), rebuild: false);
+    } else if (s.loaded && _lockSetting != s.appLock) {
+      _send(LockSettingChanged(s.appLock), rebuild: false);
+    }
+    if (s.loaded) _lockSetting = s.appLock;
+    if (_state is LockLoading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading your data')),
       );
     }
-    final locked = s.appLock && !_unlocked;
-    if (locked && !_autoAsked) {
-      _autoAsked = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _auth());
-    }
+    final locked = _state.covers;
+    widget.backGuard?.locked = locked;
     // The child (the app's Navigator) stays in the same place in the tree whether locked or not, so open
     // pages, sheets and dialogs survive a lock. While locked it is not painted, focused, animated or
     // announced, and cannot be touched.
@@ -271,18 +418,15 @@ class HomeShellState extends State<HomeShell> {
     PillNavItem(Icons.more_horiz, 'More'),
   ];
 
-  /// "Import statement" on the welcome screen: mark the welcome as done, then import with the shell's
-  /// context, which stays mounted when the welcome screen goes away.
-  Future<void> _importFromWelcome() async {
-    await context.read<AppState>().setOnboarded();
-    if (!mounted) return;
-    await importStatement(context);
-  }
+  /// "Import statement" on the welcome screen: import with the shell's context, which stays mounted when the
+  /// welcome screen goes away. Only an import that adds payments finishes the welcome
+  /// ([AppState.importParsed] marks it); a cancelled or failed one keeps the welcome screen.
+  Future<void> _importFromWelcome() => importStatement(context);
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (!s.onboarded && s.txns.isEmpty && s.loadError == null) {
+    if (s.showWelcome) {
       return WelcomeScreen(onImport: _importFromWelcome, onSkip: s.setOnboarded);
     }
     final pages = [

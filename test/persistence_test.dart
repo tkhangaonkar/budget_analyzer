@@ -7,11 +7,11 @@ import 'package:budget_analyzer/models/models.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
-Map<String, dynamic> _txnJson(String id, {String kind = 'expense', double amount = 120}) => {
+Map<String, dynamic> _txnJson(String id, {String kind = 'expense', double amount = 120, bool debit = true}) => {
   'id': id,
   'date': '2026-10-01T00:00:00.000',
   'amount': amount,
-  'debit': true,
+  'debit': debit,
   'bal': null,
   'narr': 'UPI/DR/1/Shukriya/SBIN/shukriya@ybl/food',
   'payee': 'Shukriya',
@@ -98,7 +98,7 @@ void main() {
       final s = AppState();
       await s.load(file: f);
       expect(s.loaded, isTrue);
-      expect(s.loadError, isNotNull);
+      expect(s.loadOutcome, LoadOutcome.startedEmpty);
       final aside = dir.listSync().whereType<File>().where((e) => e.path.contains('budget_data.corrupt-')).toList();
       expect(aside, hasLength(1));
       expect(aside.single.readAsStringSync(), garbage);
@@ -120,7 +120,7 @@ void main() {
       f.writeAsStringSync(content);
       final s = AppState();
       await s.load(file: f);
-      expect(s.loadError, isNotNull);
+      expect(s.loadOutcome, LoadOutcome.startedEmpty);
       await s.save();
       final aside = dir.listSync().whereType<File>().where((e) => e.path.contains('budget_data.corrupt-'));
       expect(aside.single.readAsStringSync(), content);
@@ -138,8 +138,8 @@ void main() {
       final s = AppState();
       await s.load(file: f);
       expect(s.txns.map((t) => t.id), ['a', 'b']);
-      expect(s.recoveredFromBackup, isTrue);
-      expect(s.loadError, isNotNull);
+      expect(s.loadOutcome, LoadOutcome.recoveredDamaged);
+      expect(s.loadDetail, contains('budget_data.corrupt-'));
       await s.setBudget('food', 100);
       await s.setBudget('food', 200);
       final bak = jsonDecode(File('${f.path}.bak').readAsStringSync()) as Map<String, dynamic>;
@@ -148,7 +148,7 @@ void main() {
       final s2 = AppState();
       await s2.load(file: f);
       expect(s2.txns, hasLength(2));
-      expect(s2.loadError, isNull);
+      expect(s2.loadOutcome, LoadOutcome.ok);
     });
 
     test('corrupt main file and corrupt .bak: both kept aside, nothing overwritten', () async {
@@ -160,8 +160,7 @@ void main() {
       final s = AppState();
       await s.load(file: f);
       expect(s.txns, isEmpty);
-      expect(s.recoveredFromBackup, isFalse);
-      expect(s.loadError, isNotNull);
+      expect(s.loadOutcome, LoadOutcome.startedEmpty);
       for (var i = 0; i < 4; i++) {
         await s.setBudget('food', 100.0 + i);
       }
@@ -182,7 +181,9 @@ void main() {
       final s = AppState();
       await s.load(file: f);
       expect(s.txns, hasLength(1));
-      expect(s.recoveredFromBackup, isTrue);
+      // Nothing was damaged: the notice says the file was missing (audit 2026-11-13, item 2).
+      expect(s.loadOutcome, LoadOutcome.recoveredMissing);
+      expect(s.loadDetail, isNot(contains('could not be read')));
     });
 
     test('an unknown kind from a newer build loads as expense', () async {
@@ -191,7 +192,7 @@ void main() {
       f.writeAsStringSync(
         jsonEncode({
           'v': 1,
-          'txns': [_txnJson('a', kind: 'cashback'), _txnJson('b', kind: 'refund')],
+          'txns': [_txnJson('a', kind: 'cashback'), _txnJson('b', kind: 'refund', debit: false)],
           'rules': {
             'upi:shukriya': {'cat': 'food', 'kind': 'subscription'},
           },
@@ -199,7 +200,7 @@ void main() {
       );
       final s = AppState();
       await s.load(file: f);
-      expect(s.loadError, isNull);
+      expect(s.loadOutcome, LoadOutcome.ok);
       expect(s.txns.map((t) => t.kind), [TxnKind.expense, TxnKind.refund]);
       expect(s.payeeRules['upi:shukriya']?.category, 'food');
       expect(s.payeeRules['upi:shukriya']?.kind, isNull);
@@ -209,7 +210,8 @@ void main() {
       final s = AppState();
       await s.load(); // no path_provider plugin in unit tests
       expect(s.loaded, isTrue);
-      expect(s.loadError, isNotNull);
+      expect(s.loadOutcome, LoadOutcome.readOnly);
+      expect(s.notSavingReason, isNotNull);
     });
   });
 
@@ -306,7 +308,7 @@ void main() {
         f.writeAsStringSync(jsonEncode({'v': 1, 'txns': <Object>[], ...extra}));
         final s = AppState();
         await s.load(file: f);
-        expect(s.loadError, isNull, reason: '$extra');
+        expect(s.loadOutcome, LoadOutcome.ok, reason: '$extra');
         expect(s.themeMode, ThemeMode.dark, reason: '$extra');
       }
     });

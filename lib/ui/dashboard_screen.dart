@@ -11,6 +11,7 @@ import '../main.dart';
 import '../models/models.dart';
 import 'add_menu.dart';
 import 'common.dart';
+import 'data_banners.dart';
 import 'import_flow.dart';
 import 'theme.dart';
 import 'voice_screen.dart';
@@ -22,9 +23,17 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
-  int? _touchedPie;
+  /// The donut slice held down, with the month and account it was chosen in (audit #14, 2026-11-13). A
+  /// different month or account makes it void, so the centre never names a slice of another view.
+  ({Month month, String? account, int index})? _pie;
 
-  bool _validPie(MonthSummary cur) => _touchedPie != null && _touchedPie! >= 0 && _touchedPie! < cur.byCategory.length;
+  /// The held slice's index in [cur], or null.
+  int? _touchedPie(AppState s, MonthSummary cur) => switch (_pie) {
+    (:final month, :final account, :final index)
+        when month == cur.month && account == s.selectedAccount && index >= 0 && index < cur.byCategory.length =>
+      index,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +70,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
           children: [
             const _Header(),
             MonthBar(month: m, onChanged: setMonth),
-            if (s.loadError != null) ...[const LoadProblemBanner(), gap],
+            ...dataBanners(s, gap: gap),
             const SizedBox(height: AppTokens.s2),
             HeroAmount(
               label: 'Spent in ${m.label}',
@@ -160,7 +169,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
   }
 
   Widget _donut(AppState s, AppTokens t, MonthSummary cur) {
-    final selected = _validPie(cur);
+    final touched = _touchedPie(s, cur);
     return SizedBox(
       height: 200,
       child: Stack(
@@ -174,12 +183,12 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
               pieTouchData: PieTouchData(
                 touchCallback: (e, r) {
                   if (!e.isInterestedForInteractions || r?.touchedSection == null) {
-                    setState(() => _touchedPie = null);
+                    setState(() => _pie = null);
                     return;
                   }
                   // -1 = the hole in the middle / gaps between slices
                   final i = r!.touchedSection!.touchedSectionIndex;
-                  setState(() => _touchedPie = i < 0 ? null : i);
+                  setState(() => _pie = i < 0 ? null : (month: cur.month, account: s.selectedAccount, index: i));
                 },
               ),
               sections: [
@@ -187,7 +196,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                   PieChartSectionData(
                     value: e.value,
                     color: t.catColor(s.cat(e.key)),
-                    radius: _touchedPie == i ? 20 : 14,
+                    radius: touched == i ? 20 : 14,
                     showTitle: false,
                   ),
               ],
@@ -199,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  selected ? s.cat(cur.byCategory.keys.elementAt(_touchedPie!)).name : 'Total',
+                  touched != null ? s.cat(cur.byCategory.keys.elementAt(touched)).name : 'Total',
                   style: t.caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -209,7 +218,7 @@ class _DashboardScreenState extends State<DashboardScreen> with MonthSelection {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    money(selected ? cur.byCategory.values.elementAt(_touchedPie!) : cur.spent),
+                    money(touched != null ? cur.byCategory.values.elementAt(touched) : cur.spent),
                     style: t.amount.copyWith(fontSize: 20),
                   ),
                 ),
@@ -269,49 +278,6 @@ class QuickActions extends StatelessWidget {
           child: PillButton(icon: Icons.add, label: 'Add', onPressed: () => showAddMenu(context)),
         ),
       ],
-    );
-  }
-}
-
-/// Shows [AppState.loadError] (a damaged data file at start-up) until the user dismisses it.
-class LoadProblemBanner extends StatelessWidget {
-  const LoadProblemBanner({super.key});
-
-  static const recoveredTitle = 'Your data file was damaged — restored from the last good copy';
-  static const failedTitle = 'Your saved data could not be read';
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.watch<AppState>();
-    final t = AppTokens.of(context);
-    final error = s.loadError;
-    if (error == null) return const SizedBox.shrink();
-    final color = s.recoveredFromBackup ? t.warn : t.danger;
-    return GlassCard(
-      padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s3, AppTokens.s1, AppTokens.s3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          IconBadge(icon: Icons.warning_amber_rounded, color: color, size: 36),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(s.recoveredFromBackup ? recoveredTitle : failedTitle, style: t.title.copyWith(fontSize: 14)),
-                const SizedBox(height: AppTokens.s1),
-                Text(error, style: t.caption.copyWith(color: t.textMid)),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close, size: 20),
-            color: t.textMid,
-            tooltip: 'Dismiss',
-            onPressed: s.dismissLoadError,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -736,7 +702,7 @@ class _EmptyDashboard extends StatelessWidget {
           children: [
             const _Header(),
             const SizedBox(height: AppTokens.s4),
-            if (s.loadError != null) ...[const LoadProblemBanner(), const SizedBox(height: AppTokens.s4)],
+            ...dataBanners(s, gap: const SizedBox(height: AppTokens.s4)),
             const SizedBox(height: 40),
             Center(
               child: IconBadge(icon: Icons.receipt_long_outlined, color: t.primary, size: 88),

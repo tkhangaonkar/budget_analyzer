@@ -131,7 +131,8 @@ class _CategoryEditorState extends State<CategoryEditor> {
       return;
     }
     if (_busy) return;
-    _busy = true;
+    // In setState, so Save shows as disabled while it runs (audit, 2026-11-13).
+    setState(() => _busy = true);
     try {
       if (cat == null) {
         await s.addCategory(name, _color, _icon);
@@ -141,8 +142,12 @@ class _CategoryEditorState extends State<CategoryEditor> {
       } else {
         await s.updateCategory(cat.id, name: name, color: _color, icon: _icon);
       }
+    } catch (e) {
+      // The sheet stays open with the reason, and Save comes back.
+      if (mounted) setState(() => _error = 'Could not save: $e');
+      return;
     } finally {
-      _busy = false;
+      if (mounted) setState(() => _busy = false);
     }
     if (mounted) Navigator.pop(context);
   }
@@ -243,7 +248,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
           ),
         ],
         const SizedBox(height: AppTokens.s6),
-        GradientButton(label: cat == null ? 'Add category' : 'Save', onPressed: _save),
+        GradientButton(label: cat == null ? 'Add category' : 'Save', onPressed: _busy ? null : _save),
         if (cat != null && !_builtin) ...[
           const SizedBox(height: AppTokens.s2),
           TextButton.icon(

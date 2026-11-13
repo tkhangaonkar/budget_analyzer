@@ -54,5 +54,66 @@ in the commit that adds this note. Each has a test that failed before it:
 - **Double tap on Add category** added two categories. The editor's save has a busy guard, and the delete
   sheet's button comes back (with a snack bar) if deleting throws. Test: `test/categories_test.dart`.
 
+## Explicit state machines for the UI flows (2026-11-13)
+
+On 2026-11-13 the UI items of the [state machine audit](state-machine-audit-2026-11-13.md) were fixed on branch
+`fix107-b` in tkhangaonkar/budget_analyzer@2a9b843. Each implicit state machine became an explicit type with one transition point; every item has
+a test in `test/state_machines_test.dart` that failed before the fix (compile errors count for the ones that need
+the new types).
+
+- **#4 Add/edit save** (`txn_edit_screen.dart`): `EditPhase` editing → saving → done, changed only in `_go`. Save
+  is disabled and reads "Saving…" while saving; a failed save goes back to editing with a snack bar. The screen
+  pops the saved `Txn`, so the voice Edit links the payment it created instead of the newest manual id.
+- **#5 Voice drafts** (`voice_screen.dart`): one identity map of sealed `DraftState` (pending, saving,
+  saved(Txn), discarded), changed only in `_setDraft`. Discard/Edit/Save are disabled while saving (the edit
+  screen being open counts as saving); Undo deletes exactly the linked payment.
+- **#6 Voice mic**: `MicState` (uninitialised, initialising, unavailable, ready, listening, stopping) changed only
+  in `_setMic`; taps while initialising/stopping are ignored, `mounted` is checked after every await, and a Stop
+  without a "done" status returns to ready after `VoiceScreen.stopTimeout` (3 s). A `SpeechInput` seam lets tests
+  pass a fake recogniser.
+- **#7 App lock** (`main.dart`): sealed `AppLockState` (loading, off, locked(due|open|idle), unlocked,
+  background(since)) with a pure `next(LockEvent)`. Turning App lock on while using the app, by the switch or by
+  restoring a backup with `lock: true`, keeps the session unlocked; it locks on the next start or after more than
+  2 minutes in the background. (Named `AppLockState` because Flutter already has a `LockState`.) `LockBackGuard`,
+  created by `BudgetApp` before `MaterialApp` so the binding asks it first, ignores system Back and the predictive
+  back gesture while locked (backlog: Back closed the page under the lock screen). All `lock_gate_test.dart`
+  tests still pass.
+- **#8 Import** (`import_flow.dart`): `ImportPhase`; a second Import tap while one runs is ignored; picker
+  exceptions show "Could not open the file"; every dialog and sheet uses the root navigator captured at the start,
+  the "Reading statement…" route is removed by reference, and a successful parse is always imported and
+  summarised even if the starting screen went away. `readStatementPdf` is a test seam.
+- **#10 Month** (`common.dart`): `MonthChoice` = `FollowLatest` | `PickedMonth`; picking the newest month means
+  follow again. A picked month without data shows the nearest month (the newer on a tie) and the pick is kept.
+- **#11 Payments filters** (`transactions_screen.dart`): sealed `CategoryFilter` (all, needs category, one
+  category), so the two can no longer combine; a filter on a deleted category, or a hidden one with no payments,
+  falls back to All.
+- **Small**: the Dashboard donut selection is keyed to month and account (#14); the category editor's busy flag is
+  in `setState` (Save visibly disabled) and errors are shown; the budget sheet pops a sealed `BudgetSheetResult`
+  (cancelled/removed/set) instead of -1.
+
+Correction (2026-11-13, review): that commit's note said the screens were rendered at 360x640 and 412x915, text
+scale 1.5, dark and light. The render did not scroll the add/edit screen, so it missed that its detail rows threw
+"Trailing widget consumes the entire tile width" at 1.5x, and that the voice draft row overflowed by 18 px at
+360 / 1.5x. Both were older than the branch.
+
+### Review fixes (2026-11-13)
+
+An independent review of `fix107-b` asked for three changes, made in the commit that adds this section; each has a
+test in `test/state_machines_test.dart` that failed before it:
+
+- **Voice: spoken words dropped after Stop.** The Android plugin sends `notListening`/`done` before the final
+  result, so the mic was already ready and the result was ignored. Each listen now has a session number; its
+  final words are handled once whatever the mic state, and results of an older session are ignored. Tests cover
+  Stop → notListening → done → final and final → notListening.
+- **Add/edit: Back during a save** let the save's pop close the screen below (the shell, or the voice screen).
+  Back is blocked (`PopScope`) while saving, and the save pops only if its route is still current. Tests from the
+  shell and from Voice → Edit.
+- **Large text.** The edit screen's detail rows are a badge plus a `Wrap` of title and value (the value moves
+  below the title when it does not fit), and its dropdowns are as wide as their longest item but never wider than
+  the row, with an ellipsis. The voice draft card shrinks the amount to fit and moves Save to its own line when
+  needed; the Save width grows with the text scale. Tests at 360x640 and 412x915 with text scale 1.0, 1.5 and 2.0
+  scroll the whole edit screen and save a voice draft. Rendered afterwards (edit screen scrolled to the end with
+  "Saving…", voice cards) at both sizes, 1.5x and 2.0x, dark and light, and looked at.
+
 Related: [grey-screen-in-release.md](grey-screen-in-release.md), [design-system.md](design-system.md),
 [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md).

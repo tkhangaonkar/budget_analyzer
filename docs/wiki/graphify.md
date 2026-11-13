@@ -1,0 +1,8 @@
+# graphify code map
+
+- On 2026-11-13 the owner asked to install the graphify skill (github.com/Graphify-Labs/graphify) for this repo. The chief of staff reviewed it first: code is mapped locally with tree-sitter (no LLM, nothing uploaded); semantic extraction of docs only uses Gemini when `GEMINI_API_KEY`/`GOOGLE_API_KEY` is set (it is not); telemetry/query logging is off by default.
+- Installed with `graphify install --project` (graphify 0.9.108, from source commit Graphify-Labs/graphify@52cb282). It wrote `CLAUDE.md` rules, `.claude/CLAUDE.md`, `.claude/skills/graphify/` and three hooks in `.claude/settings.json` (PreToolUse `graphify hook-guard search|read`, SessionStart/compact `graphify hook-guard compact`). Soft mode only (advisory nudges); strict mode was NOT enabled.
+- `graphify-out/` is git-ignored: `graphify update .` rebuilds it in ~2 s (on 2026-11-13: 1600 nodes, 2180 edges, 51 communities). The cloud environment "budget_analyzer" setup script installs graphify and builds the map at session start, because the hooks call the `graphify` binary.
+- Usage: `graphify query "<question>"`, `graphify path "<A>" "<B>"`, `graphify explain "<concept>"`; after code changes `graphify update .`.
+- Related: [agent-operations](agent-operations.md), [cloud-environment](cloud-environment.md).
+- Lesson (2026-11-13): running `tool/check.sh` in a new git worktree before `flutter pub get` made `dart format` rewrap 49 files at 80 columns (it could not read the 120-column page width without `.dart_tool`). tool/check.sh now runs `flutter pub get` first when `.dart_tool/package_config.json` is missing.

@@ -11,6 +11,7 @@ import '../data/app_state.dart';
 import '../logic/categorizer.dart';
 import '../models/models.dart';
 import 'categories_screen.dart';
+import 'data_banners.dart';
 import 'import_flow.dart';
 import 'txn_edit_screen.dart';
 import 'txn_sheet.dart';
@@ -35,6 +36,8 @@ class MoreScreen extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup restored')));
       }
+    } on SaveFailure catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not a valid backup: $e')));
@@ -73,6 +76,7 @@ class MoreScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(AppTokens.s1, AppTokens.s2, AppTokens.s1, AppTokens.s6),
               child: Semantics(header: true, child: Text('More', style: t.title.copyWith(fontSize: 26))),
             ),
+            ...dataBanners(s, gap: gap),
             GlassSection(
               title: 'Add payments',
               children: [

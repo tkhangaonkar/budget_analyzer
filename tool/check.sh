@@ -4,6 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A fresh checkout/worktree has no .dart_tool yet: without it `dart format` ignores the 120-column
+# page width in analysis_options.yaml and rewraps the whole codebase at 80 columns.
+if [ ! -f .dart_tool/package_config.json ]; then
+  echo "== flutter pub get (first run in this checkout) =="
+  flutter pub get
+fi
+
 echo "== dart format =="
 dart format --set-exit-if-changed lib test tool
 

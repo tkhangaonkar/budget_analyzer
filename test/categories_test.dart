@@ -114,7 +114,7 @@ void main() {
       expect(j['hiddenCats'], ['fuel']);
 
       final s2 = await _reload(f);
-      expect(s2.loadError, isNull);
+      expect(s2.loadOutcome, LoadOutcome.ok);
       expect(s2.cat('food').name, 'Eating out');
       expect(s2.cat('food').color, SpendCategory.builtinColor);
       expect(s2.hiddenCategories, {'fuel'});
@@ -164,7 +164,7 @@ void main() {
           }),
         );
         final s = await _reload(f);
-        expect(s.loadError, isNull, reason: '$extra');
+        expect(s.loadOutcome, LoadOutcome.ok, reason: '$extra');
         expect(s.builtinNames, isEmpty, reason: '$extra');
         expect(s.hiddenCategories, isEmpty, reason: '$extra');
         expect(s.categories.map((c) => c.name), [...defaultCategories.map((c) => c.name), 'Pets']);

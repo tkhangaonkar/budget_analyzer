@@ -8,7 +8,12 @@ import '../models/models.dart';
 import 'txn_sheet.dart';
 import 'theme.dart';
 
-/// Add a new transaction, or edit an existing one ([txn] != null).
+/// Where the edit screen's save is (state machine audit #4, 2026-11-13). Changed only in
+/// `_TxnEditScreenState._go`: editing → saving → done, or saving → editing when the save fails.
+enum EditPhase { editing, saving, done }
+
+/// Add a new transaction, or edit an existing one ([txn] != null). Pops the saved [Txn] (the new one, or
+/// [txn] after the edit), or nothing when left without saving.
 class TxnEditScreen extends StatefulWidget {
   final Txn? txn;
   final double? amount;
@@ -42,6 +47,18 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
   late TxnKind _kind;
   late String _account;
   bool _kindTouched = false;
+  EditPhase _phase = EditPhase.editing;
+
+  /// The one place [_phase] changes. Only the moves of the save flow are allowed.
+  void _go(EditPhase next) {
+    final ok = switch ((_phase, next)) {
+      (EditPhase.editing, EditPhase.saving) || (EditPhase.saving, EditPhase.editing) => true,
+      (EditPhase.saving, EditPhase.done) => true,
+      _ => false,
+    };
+    assert(ok, 'TxnEditScreen: $_phase -> $next');
+    if (ok && mounted) setState(() => _phase = next);
+  }
 
   @override
   void initState() {
@@ -69,36 +86,50 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    // A second tap while the first save runs does nothing: one tap, one payment (audit #4).
+    if (_phase != EditPhase.editing || !_form.currentState!.validate()) return;
     final s = context.read<AppState>();
     final amount = double.parse(_amount.text.replaceAll(',', '').trim());
     final note = _note.text.trim().isEmpty ? null : _note.text.trim();
     final t = widget.txn;
-    if (t == null) {
-      await s.addManual(
-        date: _date,
-        amount: amount,
-        isDebit: _isDebit,
-        payee: _payee.text,
-        note: note,
-        category: _category,
-        kind: _kindTouched ? _kind : null,
-        account: _account,
-      );
-    } else {
-      await s.updateTxn(
-        t,
-        date: _date,
-        amount: amount,
-        isDebit: _isDebit,
-        payee: _payee.text,
-        note: note,
-        category: _category ?? t.category,
-        kind: _kind,
-        account: _account,
-      );
+    _go(EditPhase.saving);
+    final Txn saved;
+    try {
+      if (t == null) {
+        saved = await s.addManual(
+          date: _date,
+          amount: amount,
+          isDebit: _isDebit,
+          payee: _payee.text,
+          note: note,
+          category: _category,
+          kind: _kindTouched ? _kind : null,
+          account: _account,
+        );
+      } else {
+        await s.updateTxn(
+          t,
+          date: _date,
+          amount: amount,
+          isDebit: _isDebit,
+          payee: _payee.text,
+          note: note,
+          category: _category ?? t.category,
+          kind: _kind,
+          account: _account,
+        );
+        saved = t;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _go(EditPhase.editing);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      return;
     }
-    if (mounted) Navigator.pop(context, true);
+    if (!mounted) return;
+    _go(EditPhase.done);
+    // Back is blocked while saving, but never pop a route under this one (review fix, 2026-11-13).
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context, saved);
   }
 
   Future<void> _pickDate() async {
@@ -121,154 +152,173 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     final cat = _category == null ? null : s.cat(_category!);
     final accounts = {'Cash', ...s.accounts.where((a) => !a.contains('••')), if (t != null) t.account}.toList();
     final note = tk.caption.copyWith(color: tk.textMid, height: 1.4);
-    Widget dropdown<T>(T value, List<(T, String)> items, ValueChanged<T> onChanged) => DropdownButton<T>(
-      value: value,
-      underline: const SizedBox.shrink(),
-      borderRadius: BorderRadius.circular(AppTokens.rSm),
-      isDense: true,
-      // DropdownButton does not inherit the default text style, so start from the theme's.
-      style: Theme.of(context).textTheme.labelLarge?.merge(tk.label.copyWith(color: tk.textMid)),
-      iconEnabledColor: tk.textLo,
-      items: [for (final (v, label) in items) DropdownMenuItem(value: v, child: Text(label))],
-      onChanged: (v) => v == null ? null : onChanged(v),
+    // As wide as its longest item, but never wider than the row: at large text sizes the label is cut with an
+    // ellipsis instead of overflowing (review fix, 2026-11-13).
+    Widget dropdown<T>(T value, List<(T, String)> items, ValueChanged<T> onChanged) => IntrinsicWidth(
+      child: DropdownButton<T>(
+        value: value,
+        isExpanded: true,
+        underline: const SizedBox.shrink(),
+        borderRadius: BorderRadius.circular(AppTokens.rSm),
+        isDense: true,
+        // DropdownButton does not inherit the default text style, so start from the theme's.
+        style: Theme.of(context).textTheme.labelLarge?.merge(tk.label.copyWith(color: tk.textMid)),
+        iconEnabledColor: tk.textLo,
+        items: [
+          for (final (v, label) in items)
+            DropdownMenuItem(
+              value: v,
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (v) => v == null ? null : onChanged(v),
+      ),
     );
 
-    return Scaffold(
-      appBar: AppBar(title: Text(t == null ? 'Add transaction' : 'Edit transaction')),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s4, AppTokens.s6),
-          children: [
-            Center(
-              child: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: true, label: Text('Money spent'), icon: Icon(Icons.arrow_upward, size: 18)),
-                  ButtonSegment(
-                    value: false,
-                    label: Text('Money received'),
-                    icon: Icon(Icons.arrow_downward, size: 18),
-                  ),
-                ],
-                selected: {_isDebit},
-                onSelectionChanged: (v) => setState(() {
-                  _isDebit = v.first;
-                  if (_kind != TxnKind.transfer) _kind = _isDebit ? TxnKind.expense : TxnKind.income;
-                }),
-              ),
-            ),
-            const SizedBox(height: AppTokens.s6),
-            _AmountField(controller: _amount, autofocus: t == null && widget.amount == null, credit: !_isDebit),
-            const SizedBox(height: AppTokens.s6),
-            _FieldLabel(_isDebit ? 'Paid to' : 'Received from'),
-            TextFormField(
-              controller: _payee,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                hintText: _isDebit ? 'e.g. DMart, auto, Ramesh' : 'e.g. Salary, Tejas',
-                prefixIcon: Icon(_isDebit ? Icons.storefront_outlined : Icons.person_outline, color: tk.textMid),
-              ),
-            ),
-            const SizedBox(height: AppTokens.s3),
-            const _FieldLabel('Note'),
-            TextFormField(
-              controller: _note,
-              decoration: InputDecoration(
-                hintText: 'e.g. groceries, lunch, petrol',
-                prefixIcon: Icon(Icons.sticky_note_2_outlined, color: tk.textMid),
-              ),
-            ),
-            const SizedBox(height: AppTokens.s4),
-            GlassCard(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  _Row(
-                    icon: Icons.event_outlined,
-                    title: 'Date',
-                    trailing: Text(
-                      DateFormat('EEE, d MMM yyyy').format(_date),
-                      style: tk.label.copyWith(color: tk.textMid),
-                    ),
-                    onTap: _pickDate,
-                  ),
-                  const _RowDivider(),
-                  _Row(
-                    icon: cat?.iconData ?? Icons.auto_awesome,
-                    color: cat == null ? null : tk.catColor(cat),
-                    title: 'Category',
-                    trailing: Text(cat?.name ?? 'Automatic', style: tk.label.copyWith(color: tk.textMid)),
-                    onTap: () async {
-                      final id = await pickCategory(context, s, selected: _category);
-                      if (id != null && id.isNotEmpty) setState(() => _category = id);
-                    },
-                  ),
-                  const _RowDivider(),
-                  _Row(
-                    icon: Icons.swap_horiz,
-                    title: 'Counts as',
-                    trailing: dropdown<TxnKind>(
-                      _kind,
-                      [
-                        if (_isDebit) (TxnKind.expense, 'Expense'),
-                        if (!_isDebit) (TxnKind.income, 'Income'),
-                        if (!_isDebit) (TxnKind.refund, 'Refund'),
-                        (TxnKind.transfer, 'Own transfer'),
-                      ],
-                      (v) => setState(() {
-                        _kind = v;
-                        _kindTouched = true;
-                      }),
-                    ),
-                  ),
-                  if (!fromStatement) ...[
-                    const _RowDivider(),
-                    _Row(
-                      icon: Icons.account_balance_wallet_outlined,
-                      title: 'Paid with',
-                      trailing: dropdown<String>(_account, [
-                        for (final a in accounts) (a, a),
-                      ], (v) => setState(() => _account = v)),
+    // System Back waits for a running save: leaving mid-save made the save's pop close the screen below.
+    return PopScope(
+      canPop: _phase != EditPhase.saving,
+      child: Scaffold(
+        appBar: AppBar(title: Text(t == null ? 'Add transaction' : 'Edit transaction')),
+        body: Form(
+          key: _form,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s4, AppTokens.s6),
+            children: [
+              Center(
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('Money spent'), icon: Icon(Icons.arrow_upward, size: 18)),
+                    ButtonSegment(
+                      value: false,
+                      label: Text('Money received'),
+                      icon: Icon(Icons.arrow_downward, size: 18),
                     ),
                   ],
-                ],
-              ),
-            ),
-            if (fromStatement) ...[
-              const SizedBox(height: AppTokens.s3),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  'This payment came from ${t.seenIn.join(' + ')}. Your changes are kept even if you import '
-                  'the statement again.',
-                  style: note,
+                  selected: {_isDebit},
+                  onSelectionChanged: (v) => setState(() {
+                    _isDebit = v.first;
+                    if (_kind != TxnKind.transfer) _kind = _isDebit ? TxnKind.expense : TxnKind.income;
+                  }),
                 ),
               ),
-            ],
-            if (t == null) ...[
-              const SizedBox(height: AppTokens.s3),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  'Use this for cash payments or anything that is not in a statement yet. '
-                  'If the same payment later shows up in an imported statement, you can delete one of them.',
-                  style: note,
+              const SizedBox(height: AppTokens.s6),
+              _AmountField(controller: _amount, autofocus: t == null && widget.amount == null, credit: !_isDebit),
+              const SizedBox(height: AppTokens.s6),
+              _FieldLabel(_isDebit ? 'Paid to' : 'Received from'),
+              TextFormField(
+                controller: _payee,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  hintText: _isDebit ? 'e.g. DMart, auto, Ramesh' : 'e.g. Salary, Tejas',
+                  prefixIcon: Icon(_isDebit ? Icons.storefront_outlined : Icons.person_outline, color: tk.textMid),
                 ),
               ),
+              const SizedBox(height: AppTokens.s3),
+              const _FieldLabel('Note'),
+              TextFormField(
+                controller: _note,
+                decoration: InputDecoration(
+                  hintText: 'e.g. groceries, lunch, petrol',
+                  prefixIcon: Icon(Icons.sticky_note_2_outlined, color: tk.textMid),
+                ),
+              ),
+              const SizedBox(height: AppTokens.s4),
+              GlassCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: [
+                    _Row(
+                      icon: Icons.event_outlined,
+                      title: 'Date',
+                      trailing: Text(
+                        DateFormat('EEE, d MMM yyyy').format(_date),
+                        style: tk.label.copyWith(color: tk.textMid),
+                      ),
+                      onTap: _pickDate,
+                    ),
+                    const _RowDivider(),
+                    _Row(
+                      icon: cat?.iconData ?? Icons.auto_awesome,
+                      color: cat == null ? null : tk.catColor(cat),
+                      title: 'Category',
+                      trailing: Text(cat?.name ?? 'Automatic', style: tk.label.copyWith(color: tk.textMid)),
+                      onTap: () async {
+                        final id = await pickCategory(context, s, selected: _category);
+                        if (id != null && id.isNotEmpty) setState(() => _category = id);
+                      },
+                    ),
+                    const _RowDivider(),
+                    _Row(
+                      icon: Icons.swap_horiz,
+                      title: 'Counts as',
+                      trailing: dropdown<TxnKind>(
+                        _kind,
+                        [
+                          if (_isDebit) (TxnKind.expense, 'Expense'),
+                          if (!_isDebit) (TxnKind.income, 'Income'),
+                          if (!_isDebit) (TxnKind.refund, 'Refund'),
+                          (TxnKind.transfer, 'Own transfer'),
+                        ],
+                        (v) => setState(() {
+                          _kind = v;
+                          _kindTouched = true;
+                        }),
+                      ),
+                    ),
+                    if (!fromStatement) ...[
+                      const _RowDivider(),
+                      _Row(
+                        icon: Icons.account_balance_wallet_outlined,
+                        title: 'Paid with',
+                        trailing: dropdown<String>(_account, [
+                          for (final a in accounts) (a, a),
+                        ], (v) => setState(() => _account = v)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (fromStatement) ...[
+                const SizedBox(height: AppTokens.s3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    'This payment came from ${t.seenIn.join(' + ')}. Your changes are kept even if you import '
+                    'the statement again.',
+                    style: note,
+                  ),
+                ),
+              ],
+              if (t == null) ...[
+                const SizedBox(height: AppTokens.s3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    'Use this for cash payments or anything that is not in a statement yet. '
+                    'If the same payment later shows up in an imported statement, you can delete one of them.',
+                    style: note,
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppTokens.s4,
-            AppTokens.s2,
-            AppTokens.s4,
-            AppTokens.s3 + MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: GradientButton(label: 'Save', icon: Icons.check, onPressed: _save),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppTokens.s4,
+              AppTokens.s2,
+              AppTokens.s4,
+              AppTokens.s3 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: GradientButton(
+              label: _phase == EditPhase.editing ? 'Save' : 'Saving…',
+              icon: Icons.check,
+              onPressed: _phase == EditPhase.editing ? _save : null,
+            ),
+          ),
         ),
       ),
     );
@@ -381,19 +431,32 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
-    return ListTile(
-      contentPadding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
-      horizontalTitleGap: AppTokens.s3,
-      leading: IconBadge(icon: icon, color: color ?? tk.primary, size: 34),
-      title: Text(title, style: tk.label),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          trailing,
-          if (onTap != null) Icon(Icons.chevron_right, color: tk.textLo, size: 20),
-        ],
-      ),
+    // Title and value share one line when they fit; at large text sizes the value moves below the title
+    // (a ListTile threw "Trailing widget consumes the entire tile width" at 1.5x, review fix 2026-11-13).
+    return InkWell(
       onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Row(
+          children: [
+            IconBadge(icon: icon, color: color ?? tk.primary, size: 34),
+            const SizedBox(width: AppTokens.s3),
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppTokens.s2,
+                runSpacing: 2,
+                children: [
+                  Text(title, style: tk.label),
+                  trailing,
+                ],
+              ),
+            ),
+            if (onTap != null) Icon(Icons.chevron_right, color: tk.textLo, size: 20),
+          ],
+        ),
+      ),
     );
   }
 }
