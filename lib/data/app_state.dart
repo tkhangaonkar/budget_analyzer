@@ -33,6 +33,44 @@ class ImportSummary {
   });
 }
 
+/// How [AppState.load] ended (state machine audit 2026-11-13, item 2). Set once, by `AppState._finishLoad`.
+/// Whether a load notice is still on screen is a separate flag ([AppState.showLoadNotice]); dismissing it never
+/// changes the outcome, and onboarding is decided from the outcome, not from the notice.
+enum LoadOutcome {
+  /// [AppState.load] has not finished.
+  loading,
+
+  /// The data file was read, or there was none and no last good copy either (a new install).
+  ok,
+
+  /// There was no data file, but its last good copy (`.bak`) was read.
+  recoveredMissing,
+
+  /// The data file could not be read and was kept aside; its last good copy (`.bak`) was read.
+  recoveredDamaged,
+
+  /// Neither the data file nor its last good copy could be read. Both were kept aside and the app started
+  /// empty. Saving works.
+  startedEmpty,
+
+  /// A file that could not be read could not be moved aside either, or the data folder could not be opened.
+  /// Saving is off for this run, so nothing overwrites the file; the app says so until it is restarted.
+  readOnly;
+
+  bool get recovered => this == recoveredMissing || this == recoveredDamaged;
+
+  /// Changes are written to the data file.
+  bool get saves => this != readOnly;
+}
+
+/// A change was made in memory but could not be written to the data file. [message] says why, in words.
+class SaveFailure implements Exception {
+  final String message;
+  const SaveFailure(this.message);
+  @override
+  String toString() => message;
+}
+
 /// Normalised VPA local part ("paytmqr60vb6k@ptys" -> "paytmqr60vb6k").
 String? _vpaLocal(String? v) {
   if (v == null) return null;
@@ -138,13 +176,41 @@ class AppState extends ChangeNotifier {
   /// Dark, light or follow the system (More → Appearance). Saved as `theme` ("dark", "light", "system");
   /// a file without the key, or with an unknown value, is dark, the app's default (docs/PLAN.md B1).
   ThemeMode themeMode = ThemeMode.dark;
-  bool loaded = false;
-  bool recoveredFromBackup = false; // the main file was unreadable and the .bak was loaded instead
-  String? loadError; // set when saved data could not be read; the UI can show it as a banner
-  String? selectedAccount; // null = all accounts
+
+  /// How loading the data file ended ([LoadOutcome]); [loadDetail] says what happened, in words.
+  LoadOutcome loadOutcome = LoadOutcome.loading;
+  String? loadDetail;
+  bool _loadNoticeDismissed = false;
+
+  /// Why the last write of the data file failed; null once a write succeeds. Shown as a banner.
+  String? saveError;
+
+  bool get loaded => loadOutcome != LoadOutcome.loading;
+
+  /// The start-up notice (data recovered, or started empty) is showing: it stays until dismissed.
+  bool get showLoadNotice =>
+      (loadOutcome.recovered || loadOutcome == LoadOutcome.startedEmpty) && !_loadNoticeDismissed;
+
+  /// Why changes are not being saved this run (read-only start), or null when they are.
+  String? get notSavingReason => loadOutcome.saves ? null : (loadDetail ?? 'the data file could not be opened');
+
+  /// The first-run welcome screen shows: a healthy start with no data and the welcome not finished yet. A
+  /// start-up problem never leads there, so dismissing its notice cannot either.
+  bool get showWelcome => loadOutcome == LoadOutcome.ok && !onboarded && txns.isEmpty;
+
+  /// The account the screens show, or null for all accounts. Always one of [accounts]: a selection whose
+  /// payments are all gone (deleted, cleared, merged, moved, replaced by a restore) reads as all accounts and
+  /// is dropped at the next change (state machine audit 2026-11-13, item 1).
+  String? get selectedAccount =>
+      _selectedAccount != null && txns.any((t) => t.account == _selectedAccount) ? _selectedAccount : null;
+  String? _selectedAccount;
   List<String> lastImportDebug = const []; // what the reader saw in the last PDF (not saved)
 
   File? _file;
+
+  /// Renames a file; tests replace it to make moving a bad data file aside fail. Not saved.
+  @visibleForTesting
+  Future<File> Function(File f, String path) renameFile = (f, path) => f.rename(path);
 
   // ---------- derived ----------
   /// Every category: the built-in ones (with the owner's names) and the custom ones, hidden ones included.
@@ -194,67 +260,97 @@ class AppState extends ChangeNotifier {
 
   // ---------- persistence ----------
   /// Loads the data file. Never throws. A file that cannot be read is moved aside to
-  /// `budget_data.corrupt-<ts>.json` and the last good copy (`budget_data.json.bak`) is loaded instead
-  /// ([recoveredFromBackup]). If the `.bak` is unreadable too it is moved aside to
-  /// `budget_data.bak-corrupt-<ts>.json`, so no later save can overwrite either. [loadError] says what happened.
+  /// `budget_data.corrupt-<ts>.json` and the last good copy (`budget_data.json.bak`) is loaded instead. If the
+  /// `.bak` is unreadable too it is moved aside to `budget_data.bak-corrupt-<ts>.json`, so no later save can
+  /// overwrite either. If a file cannot be moved aside, saving is switched off. [loadOutcome] says which.
   Future<void> load({File? file}) async {
     try {
-      final f = _file = file ?? File('${(await getApplicationDocumentsDirectory()).path}/budget_data.json');
+      final f = file ?? File('${(await getApplicationDocumentsDirectory()).path}/budget_data.json');
       final bak = File('${f.path}.bak');
-      String? mainProblem;
+      String? keptIn; // where the unreadable data file was moved
       if (await f.exists()) {
         try {
           _apply(_decode(jsonDecode(await f.readAsString())));
-          loaded = true;
-          notifyListeners();
-          return;
+          return _finishLoad(LoadOutcome.ok, null, f);
         } catch (e) {
           debugPrint('Failed to load data: $e');
           final aside = await _moveAside(f, 'corrupt');
           if (aside == null) {
-            loadError = 'Your saved data could not be read ($e). Changes will not be saved.';
-            loaded = true;
-            notifyListeners();
-            return;
+            return _finishLoad(
+              LoadOutcome.readOnly,
+              'your saved data could not be read (${_short(e)}) and could not be moved aside, so it was left as it is',
+            );
           }
-          mainProblem = 'Your saved data could not be read, so it was kept in ${aside.uri.pathSegments.last}';
+          keptIn = aside.uri.pathSegments.last;
         }
       }
-      if (await bak.exists()) {
-        try {
-          _apply(_decode(jsonDecode(await bak.readAsString())));
-          recoveredFromBackup = true;
-          loadError = '${mainProblem ?? 'Your saved data was missing'}. Restored from the last good copy.';
-        } catch (e) {
-          debugPrint('Failed to load .bak: $e');
-          final aside = await _moveAside(bak, 'bak-corrupt');
-          loadError =
-              '${mainProblem ?? 'Your saved data was missing'}, and the last good copy could not be read either'
-              '${aside == null ? '' : ' (kept in ${aside.uri.pathSegments.last})'}. '
-              'The app started empty; restore a backup from More.';
+      if (!await bak.exists()) {
+        if (keptIn == null) return _finishLoad(LoadOutcome.ok, null, f); // a new install
+        return _finishLoad(
+          LoadOutcome.startedEmpty,
+          'Your saved data could not be read, so it was kept in $keptIn, and the app started empty. '
+          'Restore a backup from More.',
+          f,
+        );
+      }
+      try {
+        _apply(_decode(jsonDecode(await bak.readAsString())));
+        return keptIn == null
+            ? _finishLoad(
+                LoadOutcome.recoveredMissing,
+                'Your data file was not there, so the last good copy was loaded.',
+                f,
+              )
+            : _finishLoad(
+                LoadOutcome.recoveredDamaged,
+                'Your saved data could not be read, so it was kept in $keptIn. Restored from the last good copy.',
+                f,
+              );
+      } catch (e) {
+        debugPrint('Failed to load .bak: $e');
+        final aside = await _moveAside(bak, 'bak-corrupt');
+        if (aside == null) {
+          return _finishLoad(
+            LoadOutcome.readOnly,
+            'the last good copy of your data could not be read (${_short(e)}) and could not be moved aside, '
+            'so it was left as it is',
+          );
         }
-      } else if (mainProblem != null) {
-        loadError = '$mainProblem and the app started empty. Restore a backup from More.';
+        return _finishLoad(
+          LoadOutcome.startedEmpty,
+          '${keptIn == null ? 'Your data file was not there' : 'Your saved data could not be read (kept in $keptIn)'}'
+          ', and the last good copy could not be read either (kept in ${aside.uri.pathSegments.last}). '
+          'The app started empty; restore a backup from More.',
+          f,
+        );
       }
     } catch (e) {
       debugPrint('No data file: $e');
-      loadError = 'Your data could not be opened ($e). Changes will not be saved.';
+      _finishLoad(LoadOutcome.readOnly, 'your data could not be opened (${_short(e)})');
     }
-    loaded = true;
+  }
+
+  /// The one place [loadOutcome] changes. Saving goes to [file] unless the outcome is read-only.
+  void _finishLoad(LoadOutcome outcome, String? detail, [File? file]) {
+    loadOutcome = outcome;
+    loadDetail = detail;
+    _loadNoticeDismissed = false;
+    _file = outcome.saves ? file : null;
+    // The owner had data before: an empty start after a problem is not a first run.
+    if (outcome == LoadOutcome.startedEmpty) onboarded = true;
     notifyListeners();
   }
 
-  /// Renames [f] to `budget_data.<tag>-<ts>.json`. If that fails, saving is switched off for this run
-  /// so the file is never overwritten.
+  /// Renames [f] to `budget_data.<tag>-<ts>.json`; null if that fails (the caller then switches saving off,
+  /// so the file is never overwritten).
   Future<File?> _moveAside(File f, String tag) async {
     final ts = DateTime.now().toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
     final dir = f.parent.path;
     final name = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.json(\.bak)?$'), '');
     try {
-      return await f.rename('$dir/$name.$tag-$ts.json');
+      return await renameFile(f, '$dir/$name.$tag-$ts.json');
     } catch (e) {
       debugPrint('Could not move the bad data file aside: $e');
-      _file = null;
       return null;
     }
   }
@@ -357,26 +453,60 @@ class AppState extends ChangeNotifier {
 
   Future<void>? _saving; // the last queued write; null when idle
 
-  /// Writes the data file. Saves run one after another, so two quick saves cannot interleave;
-  /// the previous file is kept as `budget_data.json.bak`.
-  Future<void> save() {
+  /// Writes the data file and tells listeners. Never fails: a failed write is kept in [saveError] (a banner
+  /// shows it) and a read-only start shows its own banner. Steps that must know whether their change was
+  /// saved use [_persist].
+  Future<void> save() => _persist().catchError((Object _) {});
+
+  /// Writes the data file. Saves run one after another, so two quick saves cannot interleave; the previous
+  /// file is kept as `budget_data.json.bak`. Throws [SaveFailure] when the write fails or saving is off.
+  Future<void> _persist() {
+    if (_selectedAccount != null && selectedAccount == null) _selectedAccount = null; // its payments are gone
     notifyListeners();
     final f = _file;
-    if (f == null) return Future.value();
+    if (f == null) {
+      // Read-only start: say so. Before load() (tests that keep data in memory) there is nothing to write to.
+      final reason = notSavingReason;
+      return loaded && reason != null
+          ? Future.error(SaveFailure('Changes are not being saved: $reason.'))
+          : Future.value();
+    }
     final String json;
     try {
       json = jsonEncode(toJson());
     } catch (e) {
-      return Future.error(e);
+      _setSaveError(_short(e));
+      return Future.error(SaveFailure(_short(e)));
     }
     final prev = _saving;
-    final done = prev == null ? _write(f, json) : prev.then((_) => _write(f, json));
+    final done = (prev == null ? _write(f, json) : prev.then((_) => _write(f, json))).then(
+      (_) => _setSaveError(null),
+      onError: (Object e) {
+        debugPrint('Save failed: $e');
+        _setSaveError(_short(e));
+        throw SaveFailure(_short(e));
+      },
+    );
     late final Future<void> tail;
-    tail = done.catchError((Object e) => debugPrint('Save failed: $e')).whenComplete(() {
+    tail = done.catchError((Object _) {}).whenComplete(() {
       if (identical(_saving, tail)) _saving = null;
     });
     _saving = tail;
     return done;
+  }
+
+  /// [e] in a few words for a banner: the OS reason for file errors, the first line otherwise.
+  static String _short(Object e) {
+    if (e is FileSystemException) return e.osError?.message ?? e.message;
+    if (e is FormatException) return 'not valid data';
+    final line = '$e'.split('\n').first;
+    return line.length > 100 ? '${line.substring(0, 100)}…' : line;
+  }
+
+  void _setSaveError(String? e) {
+    if (saveError == e) return;
+    saveError = e;
+    notifyListeners();
   }
 
   static Future<void> _write(File f, String json) async {
@@ -389,7 +519,8 @@ class AppState extends ChangeNotifier {
   String exportBackup() => const JsonEncoder.withIndent(' ').convert(toJson());
 
   /// Replaces all data with a backup. Throws [FormatException] (and keeps the current data) if
-  /// [json] is not a valid Budget Analyzer backup.
+  /// [json] is not a valid Budget Analyzer backup, and [SaveFailure] if the backup was loaded but could not
+  /// be saved (a failed write, or saving is off after a read-only start).
   Future<void> restoreBackup(String json) async {
     final Object? decoded;
     try {
@@ -398,7 +529,11 @@ class AppState extends ChangeNotifier {
       throw const FormatException('Not a Budget Analyzer backup (not JSON).');
     }
     _apply(_decode(decoded));
-    await save();
+    try {
+      await _persist();
+    } on SaveFailure catch (e) {
+      throw SaveFailure('The backup is shown for now but could not be saved. $e');
+    }
   }
 
   // ---------- import ----------
@@ -460,11 +595,23 @@ class AppState extends ChangeNotifier {
     final usedMatches = <Txn>{};
     // statement positions continue after every stored one
     var seq = txns.fold(-1, (m, t) => (t.seq ?? -1) > m ? t.seq ?? -1 : m) + 1;
+    var twoSided = 0;
+    // A row with both a debit and a credit (a reversal printed on one line) becomes two payments, so the
+    // credit is not lost; the summary says so (state machine audit 2026-11-13, parser item).
+    final sides = [
+      for (final row in r.rows)
+        if (row.debit > 0 && row.credit > 0) ...[
+          (row, true, row.debit),
+          (row, false, row.credit),
+        ] else
+          (row, row.debit > 0, row.debit > 0 ? row.debit : row.credit),
+    ];
     for (final row in r.rows) {
+      if (row.debit > 0 && row.credit > 0) twoSided++;
+    }
+    for (final (row, isDebit, amount) in sides) {
       final rowSeq = seq++;
       final info = infoFor(row);
-      final isDebit = row.debit > 0;
-      final amount = isDebit ? row.debit : row.credit;
       var id = [
         account,
         row.date.toIso8601String().substring(0, 10),
@@ -511,7 +658,19 @@ class AppState extends ChangeNotifier {
       added++;
     }
     _sortTxns();
-    await save();
+    // A statement that brought payments finishes the welcome (the welcome screen's Import marks it no sooner).
+    if (added + merged > 0) onboarded = true;
+    final warnings = [
+      ...r.warnings,
+      if (twoSided > 0)
+        '$twoSided ${twoSided == 1 ? 'row has' : 'rows have'} both a debit and a credit; '
+            'each side was added as its own payment.',
+    ];
+    try {
+      await _persist();
+    } on SaveFailure catch (e) {
+      warnings.add('These payments are shown but could not be saved. $e');
+    }
     final dates = r.rows.map((e) => e.date).toList()..sort();
     return ImportSummary(
       added,
@@ -519,7 +678,7 @@ class AppState extends ChangeNotifier {
       dates.isEmpty ? null : dates.first,
       dates.isEmpty ? null : dates.last,
       unc,
-      r.warnings,
+      warnings,
       account,
       merged: merged,
       isUpiApp: isApp,
@@ -553,15 +712,16 @@ class AppState extends ChangeNotifier {
       }
       if ((app.upiId?.length ?? 0) > (existing.upiId?.length ?? 0)) existing.upiId = app.upiId;
     }
-    if (!existing.manual) {
-      final (cat, kind) = categorizer.classify(
-        info: infoOf(existing),
-        narration: existing.narration,
-        isDebit: existing.isDebit,
-      );
-      existing.category = cat;
-      existing.kind = kind;
-    }
+    _autoClassify(existing, categorizer);
+  }
+
+  /// Gives [t] the categorizer's category and kind, except what the user pinned ([TxnPin]). The one place
+  /// automatic categorisation writes to a payment.
+  void _autoClassify(Txn t, Categorizer c) {
+    if (t.pin.categoryPinned) return;
+    final (cat, kind) = c.classify(info: infoOf(t), narration: t.narration, isDebit: t.isDebit);
+    t.category = cat;
+    if (!t.pin.kindPinned) t.kind = kind;
   }
 
   /// Adds a transaction typed or spoken by the user.
@@ -591,7 +751,8 @@ class AppState extends ChangeNotifier {
       account: account,
       category: category ?? autoCat,
       kind: kind ?? autoKind,
-      manual: category != null,
+      // An explicit category pins it and the kind; an explicit kind alone (e.g. "own transfer") pins the kind.
+      pin: category != null ? TxnPin.categoryAndKind : (kind != null ? TxnPin.kind : TxnPin.none),
       source: TxnSource.manual,
     );
     txns.add(t);
@@ -612,27 +773,35 @@ class AppState extends ChangeNotifier {
     required TxnKind kind,
     String? account,
   }) async {
+    final newPayee = payee.trim().isEmpty ? t.payee : payee.trim();
+    final newNote = (note?.trim().isEmpty ?? true) ? null : note!.trim();
+    final newKind = fitKind(isDebit, kind);
     final changedBasics =
-        t.date != date || t.amount != amount || t.isDebit != isDebit || t.payee != payee || t.note != note;
+        t.date != date || t.amount != amount || t.isDebit != isDebit || t.payee != newPayee || t.note != newNote;
+    final pickedCategory = category != t.category, pickedKind = newKind != fitKind(isDebit, t.kind);
     t
       ..date = date
       ..amount = amount
       ..isDebit = isDebit
-      ..payee = payee.trim().isEmpty ? t.payee : payee.trim()
-      ..note = (note?.trim().isEmpty ?? true) ? null : note!.trim()
+      ..payee = newPayee
+      ..note = newNote
       ..edited = t.edited || changedBasics;
-    if (account != null && t.source == TxnSource.manual) t.account = account;
-    if (category != t.category || kind != t.kind) {
+    if (account != null && t.source == TxnSource.manual && account != t.account) {
+      // A typed payment is seen only in its own account; keep the two in step.
       t
-        ..category = category
-        ..kind = kind
-        ..manual = true;
-    } else if (!t.manual) {
-      final (cat, k) = categorizer.classify(info: infoOf(t), narration: t.narration, isDebit: t.isDebit);
-      t
-        ..category = cat
-        ..kind = k;
+        ..account = account
+        ..seenIn.clear()
+        ..seenIn.add(account);
     }
+    if (pickedCategory) {
+      t.pin = TxnPin.categoryAndKind;
+    } else if (pickedKind && !t.pin.kindPinned) {
+      t.pin = TxnPin.kind;
+    }
+    t
+      ..category = category
+      ..kind = newKind;
+    _autoClassify(t, categorizer);
     _sortTxns();
     await save();
   }
@@ -642,11 +811,8 @@ class AppState extends ChangeNotifier {
   void _reclassify({String? onlyPayeeKey}) {
     final c = categorizer;
     for (final t in txns) {
-      if (t.manual) continue;
       if (onlyPayeeKey != null && t.payeeKey != onlyPayeeKey) continue;
-      final (cat, kind) = c.classify(info: infoOf(t), narration: t.narration, isDebit: t.isDebit);
-      t.category = cat;
-      t.kind = kind;
+      _autoClassify(t, c);
     }
   }
 
@@ -654,28 +820,28 @@ class AppState extends ChangeNotifier {
     if (applyToPayee) {
       final k = kind ?? (t.kind == TxnKind.transfer ? TxnKind.transfer : null);
       payeeRules[t.payeeKey] = PayeeRule(category, k);
-      final before = txns.where((x) => x.payeeKey == t.payeeKey && !x.manual).length;
+      final before = txns.where((x) => x.payeeKey == t.payeeKey && !x.pin.categoryPinned).length;
       _reclassify(onlyPayeeKey: t.payeeKey);
       // the one the user tapped should reflect the choice even if a note overrides
       t.category = category;
       if (kind != null) t.kind = kind;
-      t.manual = true;
+      t.pin = TxnPin.categoryAndKind;
       await save();
       return before;
     }
     t.category = category;
     if (kind != null) t.kind = kind;
-    t.manual = true;
+    t.pin = TxnPin.categoryAndKind;
     await save();
     return 1;
   }
 
   Future<void> setKind(Txn t, TxnKind kind, {bool applyToPayee = false}) async {
     t.kind = kind;
-    t.manual = true;
+    if (!t.pin.kindPinned) t.pin = TxnPin.kind;
     if (applyToPayee) {
       payeeRules[t.payeeKey] = PayeeRule(t.category, kind);
-      for (final x in txns.where((x) => x.payeeKey == t.payeeKey && !x.manual)) {
+      for (final x in txns.where((x) => x.payeeKey == t.payeeKey && !x.pin.kindPinned)) {
         if (kind == TxnKind.transfer || x.isDebit == t.isDebit) x.kind = kind;
       }
     }
@@ -683,7 +849,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> resetTxn(Txn t) async {
-    t.manual = false;
+    t.pin = TxnPin.none;
     _reclassify(onlyPayeeKey: t.payeeKey);
     await save();
   }
@@ -695,8 +861,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteAccount(String account) async {
     txns.removeWhere((t) => t.account == account);
-    if (selectedAccount == account) selectedAccount = null;
-    await save();
+    await save(); // drops the account filter with the account's last payment
   }
 
   Future<void> setTag(String tag, String? category) async {
@@ -773,14 +938,17 @@ class AppState extends ChangeNotifier {
   /// Deletes custom category [id]. Its payments, remembered payees, note tags and budget move to [moveTo]
   /// (Other by default); a budget is added to [moveTo]'s. When [moveTo] is Uncategorized the payments move
   /// but the budget, payee rules and tags are dropped. Returns how many payments moved. Built-in categories cannot be deleted.
+  ///
+  /// If the change cannot be saved ([SaveFailure]) it is undone, so what the app shows matches the data file
+  /// and the delete can be tried again (state machine audit 2026-11-13, item 6).
   Future<int> deleteCategory(String id, {String moveTo = 'other'}) async {
     if (!isCustomCategory(id)) throw ArgumentError.value(id, 'id', 'not a custom category');
     if (moveTo == id || !categoryById.containsKey(moveTo)) throw ArgumentError.value(moveTo, 'moveTo');
-    var moved = 0;
-    for (final t in txns) {
-      if (t.category != id) continue;
+    final movedTxns = txns.where((t) => t.category == id).toList();
+    final rulesBefore = Map.of(payeeRules), tagsBefore = Map.of(userTags), budgetsBefore = Map.of(budgets);
+    final catsBefore = List.of(customCategories);
+    for (final t in movedTxns) {
       t.category = moveTo;
-      moved++;
     }
     if (moveTo == uncategorized) {
       // A rule or tag pointing at Uncategorized would pin future payments there and skip the merchant
@@ -794,8 +962,28 @@ class AppState extends ChangeNotifier {
     final limit = budgets.remove(id);
     if (limit != null && moveTo != uncategorized) budgets[moveTo] = (budgets[moveTo] ?? 0) + limit;
     customCategories.removeWhere((c) => c.id == id);
-    await save();
-    return moved;
+    try {
+      await _persist();
+    } on SaveFailure {
+      for (final t in movedTxns) {
+        t.category = id;
+      }
+      payeeRules
+        ..clear()
+        ..addAll(rulesBefore);
+      userTags
+        ..clear()
+        ..addAll(tagsBefore);
+      budgets
+        ..clear()
+        ..addAll(budgetsBefore);
+      customCategories
+        ..clear()
+        ..addAll(catsBefore);
+      notifyListeners();
+      rethrow;
+    }
+    return movedTxns.length;
   }
 
   Future<void> setOnboarded() async {
@@ -803,10 +991,10 @@ class AppState extends ChangeNotifier {
     await save();
   }
 
-  /// Hides the load problem banner for this run (the message is not saved).
-  void dismissLoadError() {
-    loadError = null;
-    recoveredFromBackup = false;
+  /// Hides the start-up notice for this run. [loadOutcome] stays as it was: a read-only start keeps its
+  /// banner, and the welcome screen does not come back.
+  void dismissLoadNotice() {
+    _loadNoticeDismissed = true;
     notifyListeners();
   }
 
@@ -826,8 +1014,9 @@ class AppState extends ChangeNotifier {
     await save();
   }
 
+  /// Shows one account's payments, or all (null). An account with no payments selects all.
   void selectAccount(String? a) {
-    selectedAccount = a;
+    _selectedAccount = a != null && txns.any((t) => t.account == a) ? a : null;
     notifyListeners();
   }
 

@@ -332,9 +332,9 @@ class _TxnSheetState extends State<_TxnSheet> {
             ),
             const SizedBox(height: AppTokens.s3),
             Wrap(
-              alignment: t.manual ? WrapAlignment.spaceBetween : WrapAlignment.end,
+              alignment: t.isPinned ? WrapAlignment.spaceBetween : WrapAlignment.end,
               children: [
-                if (t.manual)
+                if (t.isPinned)
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: tk.textMid),
                     icon: const Icon(Icons.restore),

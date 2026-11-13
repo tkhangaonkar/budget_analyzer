@@ -185,14 +185,9 @@ final _merchantPatterns = [
 /// Bank charge words, but not inside "RECHARGE" or "COFFEE".
 final _chargesRe = RegExp(r'(?<!RE)CHARGE|CHRG|\bFEES?\b|GST|SMS ALERT|\bAMC\b|PENAL');
 
-/// A remembered kind, if it fits the direction: debits are expense or transfer,
-/// credits are income, refund or transfer.
-TxnKind? _kindFor(TxnKind? ruleKind, bool isDebit) => switch (ruleKind) {
-  null => null,
-  TxnKind.transfer => TxnKind.transfer,
-  TxnKind.expense => isDebit ? TxnKind.expense : TxnKind.income,
-  TxnKind.income || TxnKind.refund => isDebit ? TxnKind.expense : ruleKind,
-};
+/// A remembered kind, made to fit the direction ([fitKind]: debits are expense or transfer, credits are
+/// income, refund or transfer).
+TxnKind? _kindFor(TxnKind? ruleKind, bool isDebit) => ruleKind == null ? null : fitKind(isDebit, ruleKind);
 
 class Categorizer {
   final Map<String, String> tags; // note tag -> category id (user + defaults)

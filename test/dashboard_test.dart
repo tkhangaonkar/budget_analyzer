@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
 import 'package:budget_analyzer/main.dart';
-import 'package:budget_analyzer/ui/dashboard_screen.dart';
+import 'package:budget_analyzer/ui/data_banners.dart';
+import 'package:budget_analyzer/ui/import_flow.dart';
 import 'package:budget_analyzer/ui/theme.dart';
 import 'package:budget_analyzer/ui/welcome_screen.dart';
 import 'package:flutter/material.dart';
@@ -82,14 +83,15 @@ void main() {
     File('${dir.path}/budget_data.json').writeAsStringSync('{"v":1,"txns":[{"id":');
     File('${dir.path}/budget_data.json.bak').writeAsStringSync(_validData);
     final s = await _load(tester, dir);
-    expect(s.recoveredFromBackup, isTrue);
+    expect(s.loadOutcome, LoadOutcome.recoveredDamaged);
     await _pump(tester, s);
     expect(find.text(LoadProblemBanner.recoveredTitle), findsOneWidget);
     expect(find.textContaining('budget_data.corrupt-'), findsOneWidget);
     await tester.tap(find.byTooltip('Dismiss'));
     await tester.pumpAndSettle();
     expect(find.text(LoadProblemBanner.recoveredTitle), findsNothing);
-    expect(s.loadError, isNull);
+    expect(s.showLoadNotice, isFalse);
+    expect(find.byType(WelcomeScreen), findsNothing);
   });
 
   testWidgets('an unreadable file with no .bak: no welcome, the empty Dashboard shows the banner', (tester) async {
@@ -101,6 +103,72 @@ void main() {
     expect(find.byType(WelcomeScreen), findsNothing);
     expect(find.text(LoadProblemBanner.failedTitle), findsOneWidget);
     expect(find.textContaining('budget_data.corrupt-'), findsOneWidget);
+  });
+
+  testWidgets('dismissing a start-up notice never leads to the welcome screen (audit 2026-11-13)', (tester) async {
+    _phone(tester);
+    final dir = Directory.systemTemp.createTempSync('wp7');
+    File('${dir.path}/budget_data.json').writeAsStringSync('not json');
+    final s = await _load(tester, dir);
+    await _pump(tester, s);
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.text(LoadProblemBanner.failedTitle), findsNothing);
+    expect(find.byType(WelcomeScreen), findsNothing);
+    expect(find.text('No payments yet'), findsOneWidget);
+  });
+
+  testWidgets('a missing data file with a .bak does not say "damaged"', (tester) async {
+    _phone(tester);
+    final dir = Directory.systemTemp.createTempSync('wp7');
+    File('${dir.path}/budget_data.json.bak').writeAsStringSync(_validData);
+    final s = await _load(tester, dir);
+    await _pump(tester, s);
+    expect(find.text(LoadProblemBanner.missingTitle), findsOneWidget);
+    expect(find.textContaining('damaged'), findsNothing);
+  });
+
+  testWidgets('read-only start: a banner without a close button on the Dashboard and in More', (tester) async {
+    _phone(tester);
+    final dir = Directory.systemTemp.createTempSync('wp7');
+    File('${dir.path}/budget_data.json').writeAsStringSync('not json');
+    final s = AppState()..renameFile = (f, _) async => throw const FileSystemException('read-only folder');
+    await tester.runAsync(() => s.load(file: File('${dir.path}/budget_data.json')));
+    await _pump(tester, s);
+    expect(find.byType(WelcomeScreen), findsNothing);
+    expect(find.text(SaveProblemBanner.notSavingTitle), findsOneWidget);
+    expect(find.byTooltip('Dismiss'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('More'));
+    await tester.pumpAndSettle();
+    expect(find.text(SaveProblemBanner.notSavingTitle), findsWidgets);
+  });
+
+  testWidgets('a failed save shows a banner until a save works', (tester) async {
+    _phone(tester);
+    final dir = Directory.systemTemp.createTempSync('wp7');
+    final s = await _load(tester, dir, (s) => s.setOnboarded());
+    await _pump(tester, s);
+    final block = Directory('${dir.path}/budget_data.json.tmp')..createSync();
+    await tester.runAsync(() => s.setBudget('food', 100));
+    await tester.pumpAndSettle();
+    expect(find.text(SaveProblemBanner.saveFailedTitle), findsOneWidget);
+    block.deleteSync();
+    await tester.runAsync(() => s.setBudget('food', 200));
+    await tester.pumpAndSettle();
+    expect(find.text(SaveProblemBanner.saveFailedTitle), findsNothing);
+  });
+
+  testWidgets('welcome "Import statement" cancelled keeps the welcome screen; not onboarded', (tester) async {
+    _phone(tester);
+    final old = pickStatementPdf;
+    pickStatementPdf = () async => null;
+    addTearDown(() => pickStatementPdf = old);
+    final s = await _load(tester, Directory.systemTemp.createTempSync('wp7'));
+    await _pump(tester, s);
+    await tester.tap(find.text('Import statement'));
+    await _settleIo(tester);
+    expect(s.onboarded, isFalse);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
   });
 
   testWidgets('pill nav switches tabs; Payments has the Add button; a category row opens Payments', (tester) async {

@@ -16,3 +16,5 @@ These rules apply to every change, by people or agents. Background: [docs/PLAN.m
 - **Run `tool/check.sh` before committing.** It runs `dart format --set-exit-if-changed`, `flutter analyze --fatal-infos`
   and `flutter test`. CI (`.github/workflows/pr-check.yml`) runs the same script on every pull request.
 - **One feature per PR, and never commit to `main`.** Every push to `main` publishes a release APK.
+- **Multi-step flows and lifecycle states use an explicit enum/sealed type with one transition point; booleans
+  that combine into states are not allowed.** Background: [state machine audit](docs/wiki/state-machine-audit-2026-11-13.md).

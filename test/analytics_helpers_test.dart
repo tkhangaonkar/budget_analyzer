@@ -8,7 +8,7 @@ Txn _t(DateTime d, double amount, {String cat = 'food', TxnKind kind = TxnKind.e
   id: '${d.toIso8601String()}|$amount|$cat|${kind.name}',
   date: d,
   amount: amount,
-  isDebit: kind != TxnKind.refund,
+  isDebit: kind == TxnKind.expense || kind == TxnKind.transfer,
   balance: null,
   narration: 'x',
   payee: 'P',
