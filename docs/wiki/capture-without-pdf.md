@@ -46,3 +46,6 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   cloud environment). Defined it in a companion object. Lesson: Kotlin changes are unverified until the PR's
   `flutter build apk --debug` job (`.github/workflows/pr-check.yml`) runs; open the PR for feature 1 and read
   that job before trusting the Kotlin.
+- 2026-11-14: PR https://github.com/tkhangaonkar/budget_analyzer/pull/5 (head 2457075) passed the `check` job,
+  which includes `flutter build apk --debug`; the Kotlin compiled for the first time there. Still not tried on a
+  device. Feature 2 waits for the owner to merge PR 5 so it starts from the new `main`, one PR per feature.
