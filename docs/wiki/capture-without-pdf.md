@@ -91,3 +91,61 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   line skipped by the parser, OCR may misread the rupee sign.
 - 2026-11-14: CI release build failed in `:app:minifyReleaseWithR8` (Missing class ...mlkit.vision.text.{chinese,devanagari,japanese,korean}.*TextRecognizerOptions[$Builder], referenced by google_mlkit_text_recognition). Fix: narrow `-dontwarn` rules in `android/app/proguard-rules.pro`, wired via `proguardFiles` in the release buildType; minify untouched. Lesson: the debug build skips R8, so release-only failures show up only in the PR release step; read the missing class names from the CI log.
 - 2026-11-14: the "Release APK must not hold INTERNET" step (run 43572737055) did not fail on R8 or on the guard: job logs stayed HTTP 404, but the job's check-run annotation shows the runner crashed with `System.IO.IOException: No space left on device` mid-release build (step 8 never completed). Fix: a "Free disk space" step in `pr-check.yml` removing unused dotnet/ghc/CodeQL/boost. Lesson: when job logs 404, read `gh api repos/.../check-runs/<job_id>/annotations`; a step with no `completed_at` means the runner died, not that the script failed. Guard logic itself is still unproven.
+- 2026-11-14: feature 3 (SBI SMS, "missing money") built on branch claude/brave-hawking-x28ik4 (commit a976574).
+  - **Permission and switch.** `RECEIVE_SMS` only (new messages; no `READ_SMS`, so no inbox history), a manifest
+    `SmsReceiver` guarded by `BROADCAST_SMS`, plus `uses-feature telephony required=false`. No INTERNET. More >
+    "Bank SMS alerts": switch off by default, kept in Kotlin `SharedPreferences` (`SmsPrefs`; the receiver reads it
+    before looking at anything), a permission row with the state, and a plain "What is read" tile. Switching on
+    asks Android for `RECEIVE_SMS` (and `POST_NOTIFICATIONS` on 13+); a refused permission is allowed from the
+    app's Android settings (the row opens them).
+  - **Kotlin to Dart handoff (decision).** The receiver runs without the Flutter engine, but the judgement needs
+    the payments in the data file and the parser lives in Dart. Options weighed: (a) parse and judge in Kotlin:
+    a second parser and a second copy of the balance model, certain to drift; (b) start a headless Flutter engine
+    from the receiver: heavy, two isolates could write `budget_data.json` at once, and cannot be tested here;
+    (c) queue and drain: chosen. Kotlin does only two cheap checks, both copied from Dart and guarded by
+    `test/sms_parser_test.dart` (the pattern text must be identical, as for the nudge constants): the sender id
+    looks like SBI (`isSbiSender`) and the text mentions debit/credit/withdraw/deposit (so an OTP from an SBI
+    sender is never kept). A message that passes goes, with its arrival time, to
+    `noBackupFilesDir/sms_queue.txt` (app-private; the no-backup directory keeps it out of Android's cloud backup;
+    Base64 per line; at most 50 entries). Dart drains it (reads and deletes) at start, on resume and when Kotlin
+    pings a running app, parses each message once and drops the text. Any other sender: no body read, nothing
+    stored, nothing logged (a source guard test bans `Log.` and `println` in the Kotlin files).
+  - **Known limit of (c).** The flag appears when the app next runs (start, resume) or at once if it is already
+    running; with the app closed the alert waits in the queue. The raw text of an SBI money alert therefore sits
+    in the private queue until then (cap 50, anything older than 7 days is discarded unread when drained). A
+    headless engine would remove the wait; it is the follow-up if the owner wants flags with the app closed.
+  - **Parser** `lib/logic/sms_parser.dart`, result `SmsRead` / `SmsNoBalance` / `SmsIgnored(reason)`. A flag needs
+    `SmsRead`: direction, amount, balance (from "Avl Bal"/"Bal"/"Available Balance"; Rs., INR, rupee sign, Indian
+    grouping, minus balance), optional 9-14 digit ref and last 4 digits of the account. No balance means no flag
+    and nothing stored. OTP, promotions, "will be debited" mandate reminders, failed and reversed notices, and
+    messages with both directions are ignored. **All samples are SYNTHETIC** (`test/sms_parser_test.dart`, names
+    say so); no real SMS is in the repo. Add redacted real ones from `/home/user/private_fixtures/` when the owner
+    supplies them.
+  - **Missing-money logic** `lib/logic/missing_money.dart` (`judgeSms`, result `SmsDuplicate`, `SmsStale`,
+    `SmsNoAnchor`, `SmsConsistent`, `SmsMissing`). Expected balance = last trusted balance of the account, plus
+    and minus the account's payments dated after the anchor's day, plus the SMS's own payment when the app already
+    has it (match: same direction and amount, within 1 day, not older than the anchor, not already used by an
+    earlier SMS; any account, so a POP UPI row counts). Last trusted balance = the newer of the account's latest
+    statement balance (trusted from the start of the next day) and the previous judged SMS of that account; with
+    neither (or older than 3 days, `anchorMaxAge`, or the SMS cannot be tied to one SBI account) the SMS is only
+    recorded and becomes the anchor, no flag. Flag when |SMS balance - expected| > Rs 1 (`missingMoneyTolerance`);
+    the flag says whether the gap equals the SMS's own amount. Each SMS becomes the next anchor, so one missing
+    payment is one flag. A duplicate SMS (same direction, amount, balance, ref) and an out-of-order one (older than
+    the anchor) are ignored. Limits: day granularity (a payment added for the same day as an SMS anchor is taken as
+    already inside it); two equal payments the same day can be confused.
+  - **Flag state** `SmsFlagState` open, added, dismissed, one `next`. Shown as a banner on the Dashboard (top 3,
+    `dataBanners`) with a dismiss button, and as our notification on the nudge channel ("Possible missing payment
+    of Rs X", one per flag key, so a repeat replaces it). Tap opens the existing add screen
+    (`TxnEditScreen`, new `account` parameter) with amount, direction, date and account prefilled; only Save adds a
+    payment, which closes the flag. A flag also disappears when the payment shows up in the app (owner added it or a
+    statement brought it).
+  - **Stored data** (`smsLog` in the data file as `sms`, at most 50): key, time, direction, amount, balance,
+    account label, matched payment id, flag. Never the text, the sender or the number. **Backups: left out**
+    (`exportBackup` removes `sms`, like `backup`): these are anchors for this phone's SMS stream, a restore keeps
+    this phone's. Load rules unchanged: no `sms`, or a damaged one, loads as empty (`LoadOutcome` ok); the
+    acceptance rule (int `v`, list `txns`) is untouched; "Clear all" also clears it. Round-trip and old-file tests
+    in `test/sms_capture_test.dart`.
+  - Not verified on a device: SMS delivery to the receiver (permission dialog, Android 13+ restricted-settings for
+    sideloaded apps may block `RECEIVE_SMS`), real SBI formats and sender ids, notification tap on cold start,
+    Kotlin (compiled only in the PR's `flutter build apk --debug` job; R8 rules unchanged because nothing is
+    reflected). Screenshots: `SMS_SHOTS=<dir> flutter test --update-goldens test/sms_screens_test.dart`.
