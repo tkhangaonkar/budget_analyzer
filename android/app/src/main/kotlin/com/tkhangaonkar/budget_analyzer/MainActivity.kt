@@ -42,12 +42,14 @@ class MainActivity : FlutterFragmentActivity() {
         val type = i.type ?: return null
         if (type.startsWith("image/")) {
             val uri = streamUri(i) ?: return null
+            // A new name per share, so one share's copy is never overwritten or deleted by another's read.
+            val out = File(cacheDir, "shared_receipt_${System.nanoTime()}")
             return try {
-                val out = File(cacheDir, "shared_receipt")
                 val input = contentResolver.openInputStream(uri) ?: return null
                 input.use { src -> out.outputStream().use { dst -> src.copyTo(dst) } }
                 mapOf("kind" to "image", "path" to out.absolutePath)
             } catch (e: Exception) {
+                out.delete() // no half-copied receipt stays on disk
                 null
             }
         }
@@ -56,6 +58,19 @@ class MainActivity : FlutterFragmentActivity() {
             return mapOf("kind" to "text", "text" to text)
         }
         return null
+    }
+
+    /** Deletes the picture copy of the share still waiting to be taken, if any. */
+    private fun discardPendingCopy() {
+        sharePending?.get("path")?.let { File(it).delete() }
+    }
+
+    /** Deletes leftover `shared_receipt*` copies in the cache, except the one still waiting to be taken. */
+    private fun sweepSharedCopies() {
+        val keep = sharePending?.get("path")
+        cacheDir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("shared_receipt") && f.absolutePath != keep) f.delete()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -74,6 +89,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val share = readShare(intent)
         if (share != null) {
+            discardPendingCopy() // a newer share replaces one Dart never took
             sharePending = share
             shareChannel?.invokeMethod("share", null)
         }
@@ -102,6 +118,10 @@ class MainActivity : FlutterFragmentActivity() {
                     val p = sharePending
                     sharePending = null
                     result.success(p)
+                }
+                "sweep" -> {
+                    sweepSharedCopies()
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }

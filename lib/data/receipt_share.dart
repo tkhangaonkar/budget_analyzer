@@ -16,6 +16,10 @@ abstract class ShareHost {
   /// Null when nothing is pending or the phone side is missing.
   Future<ShareRequest?> take();
 
+  /// Deletes copies of shared pictures left in the app's cache (a crash or kill before they were read).
+  /// Keeps the one still waiting to be taken.
+  Future<void> sweep();
+
   /// Called when something is shared while the app is already running; the listener then calls [take].
   set onShare(void Function()? f);
 }
@@ -36,6 +40,17 @@ class ChannelShareHost implements ShareHost {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  @override
+  Future<void> sweep() async {
+    try {
+      await _ch.invokeMethod<void>('sweep');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
     }
   }
 
@@ -86,6 +101,7 @@ class ReceiptShareController {
 
   Future<void> start() async {
     host.onShare = _fetch;
+    await host.sweep();
     await _fetch();
   }
 
@@ -125,7 +141,14 @@ class ReceiptShareController {
     } catch (_) {
       _send(ReadCrashed(id));
     } finally {
-      if (request case SharedImage(:final path)) {
+      // A newer share may reuse this path: leave the file to the read that owns it now.
+      final newer = switch (_state) {
+        ShareReading(id: final cur, request: SharedImage(path: final p)) =>
+          cur != id && p == (request is SharedImage ? request.path : null),
+        _ => false,
+      };
+      if (!newer && request is SharedImage) {
+        final path = request.path;
         try {
           await File(path).delete(); // the cached copy of the owner's receipt does not stay on disk
         } catch (_) {}

@@ -1,4 +1,5 @@
 // The share -> read -> confirm flow (lib/logic/share_flow.dart, lib/data/receipt_share.dart). Synthetic text only.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:budget_analyzer/data/app_state.dart';
@@ -123,6 +124,39 @@ void main() {
       expect(c.state, isA<ShareIdle>());
     });
 
+    testWidgets('finishing an older read never deletes the newer share\'s picture', (tester) async {
+      final c = await boot(tester);
+      reader.hold = true;
+      reader.text = 'Paid ₹10.00 to Test Chai Wala';
+      final dir = Directory.systemTemp.createTempSync('share_test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/shared_receipt')..writeAsBytesSync([1]);
+      host.pending = SharedImage(file.path); // A
+      await c.start();
+      host.pending = SharedImage(file.path); // B, same path, while A is reading
+      host.onShare0!();
+      await tester.pump();
+      await tester.runAsync(() async {
+        reader.release(); // A finishes
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      expect(file.existsSync(), isTrue);
+      await tester.runAsync(() async {
+        reader.release(); // B finishes: its own picture goes
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      expect(file.existsSync(), isFalse);
+    });
+
+    testWidgets('start sweeps leftover pictures before taking a share', (tester) async {
+      final c = await boot(tester);
+      host.pending = const SharedText('Paid ₹250.00 to Test Chai Wala');
+      host.events.clear();
+      await c.start();
+      expect(host.sweeps, 1);
+      expect(host.events.first, 'sweep');
+    });
+
     testWidgets('an OCR crash is reported as a failure, not thrown', (tester) async {
       final c = await boot(tester);
       reader.throwOnRead = true;
@@ -151,10 +185,12 @@ void main() {
       expect(kotlin, contains('"budget_analyzer/share"'));
       expect(kotlin, contains('"take" ->'));
       expect(kotlin, contains('invokeMethod("share", null)'));
+      expect(kotlin, contains('"sweep" ->'));
     });
     test('the release manifest removes the internet permissions ML Kit brings in', () {
       final release = File('android/app/src/release/AndroidManifest.xml').readAsStringSync();
       expect(release, contains('android.permission.INTERNET" tools:node="remove"'));
+      expect(release, isNot(contains('ACCESS_NETWORK_STATE" tools:node'))); // kept: ML Kit may read network state
       expect(manifest, isNot(contains('android.permission.INTERNET')));
     });
   });
@@ -172,15 +208,33 @@ class _FakeShareHost implements ShareHost {
 
   @override
   set onShare(void Function()? f) => onShare0 = f;
+
+  int sweeps = 0;
+  final events = <String>[];
+  @override
+  Future<void> sweep() async {
+    sweeps++;
+    events.add('sweep');
+  }
 }
 
 class _FakeReader implements ReceiptTextReader {
   String text = '';
   bool throwOnRead = false;
   final paths = <String>[];
+
+  /// When set, every read waits for [release] (reads finish in the order they began).
+  bool hold = false;
+  final _gates = <Completer<void>>[];
+  void release() => _gates.removeAt(0).complete();
   @override
   Future<String> read(String imagePath) async {
     paths.add(imagePath);
+    if (hold) {
+      final g = Completer<void>();
+      _gates.add(g);
+      await g.future;
+    }
     if (throwOnRead) throw StateError('ocr');
     return text;
   }

@@ -1,10 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <!-- The app has no internet permission (owner rule, docs/wiki/owner-preferences.md). ML Kit's libraries
-         declare these two in their own manifests for model download and telemetry, which a bundled model
-         does not use; the manifest merger removes them from the RELEASE manifest here. The debug and profile
+         declare INTERNET in their own manifests for model download and telemetry, which a bundled model
+         does not use; the manifest merger removes it from the RELEASE manifest here. ACCESS_NETWORK_STATE
+         stays: ML Kit telemetry may read network state and could crash without it (it grants no access). The debug and profile
          manifests keep INTERNET for the Flutter tool. CI fails the PR if the release APK holds INTERNET
          (.github/workflows/pr-check.yml). -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
 </manifest>

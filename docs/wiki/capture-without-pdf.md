@@ -71,8 +71,9 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
     `google_mlkit_commons` Android manifests (pub cache) are empty `<manifest/>`s: no permissions. The transitive
     AARs (ML Kit common, datatransport) could not be fetched here (Maven is blocked by the cloud proxy), so their
     merged permissions are UNVERIFIED; ML Kit common and datatransport are known to declare INTERNET and
-    ACCESS_NETWORK_STATE. So `android/app/src/release/AndroidManifest.xml` removes both with `tools:node="remove"`
-    (release only; debug/profile keep INTERNET for the Flutter tool). Bundled recognition needs neither (model
+    ACCESS_NETWORK_STATE. So `android/app/src/release/AndroidManifest.xml` removes INTERNET only with `tools:node="remove"`
+    (release only; debug/profile keep INTERNET for the Flutter tool). ACCESS_NETWORK_STATE is kept: telemetry may
+    read network state and could crash without it, and it grants no network access. Bundled recognition needs neither (model
     download and telemetry only).
   - CI guard: `.github/workflows/pr-check.yml` step "Release APK must not hold INTERNET" builds the release APK,
     runs `aapt2 dump permissions` and fails the PR if `android.permission.INTERNET` is listed (or if the dump
@@ -82,3 +83,9 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   - Not verified on a device: share sheet entry, picture copy, ML Kit on a real POP screenshot (does it read the
     rupee sign? the parser also accepts a bare number under "Payment successful"), share while open and while
     locked, the `singleTask` launch. Kotlin compiles only in the PR's `flutter build apk --debug` job.
+- 2026-11-14: review fixes for feature 2 (commit 32ce569): unique cache file per share (`shared_receipt_<nanoTime>`)
+  and an older read never deletes a path the newer read owns; orphan copies swept on app start (Dart calls
+  `sweep`, Kotlin keeps the pending one), partial copy deleted on failure, a replaced unread copy deleted;
+  ACCESS_NETWORK_STATE kept in the release manifest (INTERNET still removed, CI guard unchanged). Backlog
+  (optional review nits, deferred): drop when Navigator is null, no size cap on the shared URI, "Total incl. fee"
+  line skipped by the parser, OCR may misread the rupee sign.
