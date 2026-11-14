@@ -10,6 +10,8 @@ import 'data/app_state.dart';
 import 'data/backup.dart';
 import 'data/nudge_host.dart';
 import 'data/receipt_share.dart';
+import 'data/sms_capture.dart';
+import 'data/sms_host.dart';
 import 'ui/budgets_screen.dart';
 import 'ui/add_menu.dart';
 import 'ui/dashboard_screen.dart';
@@ -37,6 +39,10 @@ Future<void> main() async {
   BackupOnResume(state.autoBackup);
   unawaited(QuickAddOnNudge(nudgeHost, appNavigatorKey).start());
   unawaited(ReceiptShareController(shareHost, receiptTextReader, appNavigatorKey).start());
+  // Alerts queued by the SMS receiver (docs/wiki/capture-without-pdf.md, feature 3).
+  final sms = SmsCaptureController(smsHost, state, appNavigatorKey);
+  smsCapture = sms;
+  unawaited(sms.start());
 }
 
 final appNavigatorKey = GlobalKey<NavigatorState>();

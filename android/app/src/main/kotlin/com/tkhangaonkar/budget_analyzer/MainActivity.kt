@@ -17,6 +17,26 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         /** Action on the intent behind the "Looks like you just paid" notification. */
         const val ACTION_QUICK_ADD = "com.tkhangaonkar.budget_analyzer.QUICK_ADD"
+
+        /** Action on the intent behind the "Possible missing payment" notification; the extra names the flag. */
+        const val ACTION_MISSING_MONEY = "com.tkhangaonkar.budget_analyzer.MISSING_MONEY"
+        const val EXTRA_FLAG_KEY = "flag_key"
+
+        @Volatile
+        private var smsChannel: MethodChannel? = null
+
+        /** Tells Dart, when the app is running, that the SMS receiver queued an alert. Does nothing otherwise. */
+        fun pingSms() {
+            smsChannel?.invokeMethod("arrived", null)
+        }
+    }
+
+    /** Key of the flag whose notification was tapped; Dart takes it once ("takeFlagRequest") or gets it pushed. */
+    private var flagPending: String? = null
+
+    private fun flagKeyOf(i: Intent?): String? {
+        if (i == null || i.action != ACTION_MISSING_MONEY) return null
+        return i.getStringExtra(EXTRA_FLAG_KEY)
     }
 
     private var channel: MethodChannel? = null
@@ -33,6 +53,7 @@ class MainActivity : FlutterFragmentActivity() {
         quickAddPending = NudgeWindow.shouldOpenOnCreate(savedInstanceState != null, intent?.action)
         // After recreation (rotation, process restore) the old share intent is delivered again: ignore it.
         if (savedInstanceState == null) sharePending = readShare(intent)
+        if (savedInstanceState == null) flagPending = flagKeyOf(intent)
     }
 
     /** Copies a shared picture into the app's cache (Dart deletes it after reading) or takes the shared text. */
@@ -87,6 +108,11 @@ class MainActivity : FlutterFragmentActivity() {
             quickAddPending = true
             channel?.invokeMethod("quickAdd", null)
         }
+        val flagKey = flagKeyOf(intent)
+        if (flagKey != null) {
+            flagPending = flagKey
+            smsChannel?.invokeMethod("flagTapped", null)
+        }
         val share = readShare(intent)
         if (share != null) {
             discardPendingCopy() // a newer share replaces one Dart never took
@@ -105,9 +131,69 @@ class MainActivity : FlutterFragmentActivity() {
         Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    override fun onDestroy() {
+        smsChannel = null
+        super.onDestroy()
+    }
+
+    private fun smsPermissionGranted(): Boolean =
+        checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val prefs = NudgePrefs(this)
+        val smsPrefs = SmsPrefs(this)
+        val sms = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_analyzer/sms")
+        smsChannel = sms
+        sms.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(
+                    mapOf(
+                        "enabled" to smsPrefs.enabled,
+                        "permissionGranted" to smsPermissionGranted(),
+                        "postAllowed" to postAllowed(),
+                    )
+                )
+                "setEnabled" -> {
+                    smsPrefs.enabled = call.argument<Boolean>("value") == true
+                    if (smsPrefs.enabled) {
+                        val need = ArrayList<String>()
+                        if (!smsPermissionGranted()) need.add(Manifest.permission.RECEIVE_SMS)
+                        if (!postAllowed()) need.add(Manifest.permission.POST_NOTIFICATIONS)
+                        if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), 8)
+                    }
+                    result.success(null)
+                }
+                "openAppSettings" -> {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    )
+                    result.success(null)
+                }
+                "drain" -> result.success(
+                    SmsQueue(this).drain().map { mapOf("at" to it.first, "body" to it.second) }
+                )
+                "notifyFlag" -> {
+                    SmsNotifier.post(
+                        this,
+                        call.argument<String>("key") ?: "",
+                        call.argument<String>("title") ?: "",
+                        call.argument<String>("text") ?: ""
+                    )
+                    result.success(null)
+                }
+                "cancelFlag" -> {
+                    SmsNotifier.cancel(this, call.argument<String>("key") ?: "")
+                    result.success(null)
+                }
+                "takeFlagRequest" -> {
+                    val k = flagPending
+                    flagPending = null
+                    result.success(k)
+                }
+                else -> result.notImplemented()
+            }
+        }
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_analyzer/nudge")
         channel = ch
         val sh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_analyzer/share")

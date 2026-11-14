@@ -1,9 +1,14 @@
 // Start-up and saving banners for the Dashboard and More (state machine audit 2026-11-13, item 2).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import '../data/backup.dart';
+import '../data/sms_capture.dart';
+import '../data/sms_host.dart';
+import '../logic/missing_money.dart';
 import 'backup_section.dart';
 import 'theme.dart';
 
@@ -70,7 +75,34 @@ List<Widget> dataBanners(AppState s, {required Widget gap}) => [
   if (s.notSavingReason != null || s.saveError != null) ...[const SaveProblemBanner(), gap],
   if (s.showLoadNotice) ...[const LoadProblemBanner(), gap],
   if (s.backupState is BackupFailed) ...[const BackupProblemBanner(), gap],
+  for (final r in s.openSmsFlags.take(3)) ...[SmsFlagBanner(record: r), gap],
 ];
+
+/// "Possible missing payment of Rs X": the balance in an SBI alert SMS is not what the app expects. Tapping it
+/// opens the add screen prefilled; the close button dismisses the flag. Nothing is added without Save.
+class SmsFlagBanner extends StatelessWidget {
+  final SmsRecord record;
+  const SmsFlagBanner({super.key, required this.record});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final flag = record.flag;
+    if (flag == null) return const SizedBox.shrink();
+    return _Banner(
+      icon: Icons.sms_outlined,
+      color: t.warn,
+      title: flagTitle(flag),
+      detail: flagDetail(record),
+      onTap: () => unawaited(smsCapture?.openFlag(record.key) ?? Future<void>.value()),
+      onDismiss: () {
+        final s = context.read<AppState>();
+        unawaited(s.applySmsFlagEvent(record.key, SmsFlagEvent.dismissed));
+        unawaited(smsHost.cancelFlag(record.key));
+      },
+    );
+  }
+}
 
 class _Banner extends StatelessWidget {
   final IconData icon;
@@ -78,7 +110,15 @@ class _Banner extends StatelessWidget {
   final String title;
   final String? detail;
   final VoidCallback? onDismiss;
-  const _Banner({required this.icon, required this.color, required this.title, this.detail, this.onDismiss});
+  final VoidCallback? onTap;
+  const _Banner({
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.detail,
+    this.onDismiss,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +126,7 @@ class _Banner extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: GlassCard(
+        onTap: onTap,
         padding: EdgeInsets.fromLTRB(
           AppTokens.s4,
           AppTokens.s3,
