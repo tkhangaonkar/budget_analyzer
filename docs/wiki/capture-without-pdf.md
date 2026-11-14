@@ -83,7 +83,7 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   - Not verified on a device: share sheet entry, picture copy, ML Kit on a real POP screenshot (does it read the
     rupee sign? the parser also accepts a bare number under "Payment successful"), share while open and while
     locked, the `singleTask` launch. Kotlin compiles only in the PR's `flutter build apk --debug` job.
-- 2026-11-14: review fixes for feature 2 (commit 32ce569): unique cache file per share (`shared_receipt_<nanoTime>`)
+- 2026-11-14: review fixes for feature 2 (commit 0d0ad14): unique cache file per share (`shared_receipt_<nanoTime>`)
   and an older read never deletes a path the newer read owns; orphan copies swept on app start (Dart calls
   `sweep`, Kotlin keeps the pending one), partial copy deleted on failure, a replaced unread copy deleted;
   ACCESS_NETWORK_STATE kept in the release manifest (INTERNET still removed, CI guard unchanged). Backlog
