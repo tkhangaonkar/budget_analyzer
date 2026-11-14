@@ -32,3 +32,11 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
 ## Progress log
 
 - 2026-11-14: plan written; feature 1 dispatched.
+- 2026-11-14: feature 1 (POP nudge) built in 6d86099. `NudgeListenerService` (Kotlin) reads only the package name,
+  never notification text; window 2 min, nudge self-clears after 15 min (`lib/logic/nudge.dart`, mirrored in
+  `NudgeWindow.kt`, constants kept in step by `test/nudge_test.dart`). Tap opens the existing `VoiceScreen`
+  through the app Navigator, which the lock screen covers. Settings: More > Payment reminder (off by default).
+  POP package `com.popclub.android` comes from third-party store listings, not a device: unverified, so More
+  has an override field. Not verified on a device: listener binding, tap on cold start, Android 13 permission.
+  Lesson: a listener service runs without the Flutter engine, so its decision rule exists twice; guard the copy
+  with a constants test.
