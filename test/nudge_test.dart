@@ -69,6 +69,16 @@ void main() {
     expect(RegExp('const val POP_PACKAGE = "$popPackage"').hasMatch(kt), isTrue);
   });
 
+  test('MainActivity opens the quick add only for a fresh launch, not a recreation', () {
+    const dir = 'android/app/src/main/kotlin/com/tkhangaonkar/budget_analyzer';
+    final win = File('$dir/NudgeWindow.kt').readAsStringSync();
+    final main = File('$dir/MainActivity.kt').readAsStringSync();
+    expect(win, contains('fun shouldOpenOnCreate(hasSavedState: Boolean, action: String?): Boolean'));
+    expect(RegExp(r'!hasSavedState\s*&&\s*action == ').hasMatch(win), isTrue);
+    expect(main, contains('NudgeWindow.shouldOpenOnCreate(savedInstanceState != null, intent?.action)'));
+    expect(main, isNot(contains('quickAddPending = intent?.action')));
+  });
+
   group('phone side', () {
     late _FakeHost host;
     setUp(() {

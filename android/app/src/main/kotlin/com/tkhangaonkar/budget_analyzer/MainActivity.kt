@@ -19,7 +19,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
-        quickAddPending = intent?.action == ACTION_QUICK_ADD
+        quickAddPending = NudgeWindow.shouldOpenOnCreate(savedInstanceState != null, intent?.action)
     }
 
     override fun onNewIntent(intent: Intent) {

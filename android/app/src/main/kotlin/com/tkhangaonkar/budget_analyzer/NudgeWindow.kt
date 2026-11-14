@@ -10,4 +10,8 @@ object NudgeWindow {
     /** [lastMs] is 0 when no nudge was posted yet. Same rule as NudgeState.next. */
     fun shouldPost(lastMs: Long, nowMs: Long): Boolean =
         lastMs == 0L || nowMs < lastMs || nowMs - lastMs >= WINDOW_MS
+
+    /** A re-delivered intent after recreation (rotation, process restore) must not reopen the quick add. */
+    fun shouldOpenOnCreate(hasSavedState: Boolean, action: String?): Boolean =
+        !hasSavedState && action == MainActivity.ACTION_QUICK_ADD
 }
