@@ -46,3 +46,4 @@
 - [tooling-gate.md](tooling-gate.md): 2026-11-05 WP1 tooling gate: `tool/check.sh`, lints, PR check workflow, `build-apk.yml` paths-ignore.
 - [graphify](graphify.md) — graphify code map: what was installed, why it is safe, how to use it (2026-11-13)
 - [state-machine-audit-2026-11-13](state-machine-audit-2026-11-13.md) — implicit state machines in v1.0.6: real bugs and weaknesses, with file:line (2026-11-13)
+- [capture-without-pdf.md](capture-without-pdf.md): 2026-11-14 owner request for POP notification nudge, POP receipt share, SBI SMS missing-money; order, privacy rules, progress log.
