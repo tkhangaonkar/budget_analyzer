@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'data/app_state.dart';
 import 'data/backup.dart';
+import 'data/nudge_host.dart';
 import 'ui/budgets_screen.dart';
 import 'ui/add_menu.dart';
 import 'ui/dashboard_screen.dart';
@@ -15,6 +16,7 @@ import 'ui/import_flow.dart';
 import 'ui/insights_screen.dart';
 import 'ui/more_screen.dart';
 import 'ui/theme.dart';
+import 'ui/voice_screen.dart';
 import 'ui/transactions_screen.dart';
 import 'ui/welcome_screen.dart';
 
@@ -32,6 +34,35 @@ Future<void> main() async {
   // the front. Neither waits for the backup; AutoBackup never runs two at once.
   unawaited(state.autoBackup.run(BackupTrigger.daily));
   BackupOnResume(state.autoBackup);
+  unawaited(QuickAddOnNudge(nudgeHost, appNavigatorKey).start());
+}
+
+final appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Opens Add by voice when the owner taps the "Looks like you just paid" nudge, on a cold start (asked once
+/// for) or while the app runs (pushed). The route goes onto the app's Navigator; [LockGate] covers the
+/// Navigator while the app is locked, so the screen only shows after unlock.
+class QuickAddOnNudge {
+  final NudgeHost host;
+  final GlobalKey<NavigatorState> navigator;
+  QuickAddOnNudge(this.host, this.navigator);
+
+  Future<void> start() async {
+    host.onQuickAdd = open;
+    if (await host.takeLaunchRequest()) open();
+  }
+
+  void open() {
+    final nav = navigator.currentState;
+    if (nav == null) {
+      // The first frame has not built the Navigator yet.
+      WidgetsBinding.instance.addPostFrameCallback((_) => navigator.currentState?.push(_route()));
+      return;
+    }
+    nav.push(_route());
+  }
+
+  static Route<void> _route() => MaterialPageRoute<void>(builder: (_) => const VoiceScreen());
 }
 
 /// Asks for a daily backup each time the app comes back to the front.
@@ -75,6 +106,7 @@ class _BudgetAppState extends State<BudgetApp> {
   Widget build(BuildContext context) {
     final saved = context.select<AppState, ThemeMode>((s) => s.themeMode);
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'Budget Analyzer',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),

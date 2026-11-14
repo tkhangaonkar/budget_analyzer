@@ -12,6 +12,7 @@ import 'backup_section.dart';
 import 'categories_screen.dart';
 import 'data_banners.dart';
 import 'import_flow.dart';
+import 'nudge_section.dart';
 import 'txn_edit_screen.dart';
 import 'txn_sheet.dart';
 import 'voice_screen.dart';
@@ -202,6 +203,7 @@ class MoreScreen extends StatelessWidget {
               ],
             ),
             gap,
+            const NudgeSection(gap: gap),
             GlassSection(
               title: 'Security',
               children: [
