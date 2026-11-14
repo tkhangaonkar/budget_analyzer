@@ -162,5 +162,12 @@ this note):
 - **Lost requests while running.** Choosing a folder while a backup runs now waits for it, so the new folder
   really takes effect; an after-import request that arrives while a backup runs is run once more after it.
 
+## 2026-11-14: SBI SMS records (branch claude/brave-hawking-x28ik4, a976574)
+
+The data file gains an optional `sms` list (judged SBI alert SMS: key, time, direction, amount, balance, account,
+matched payment id, flag; parsed fields only, at most 50). It is left out of backups and kept on restore, like
+`backup`. A file without it, or with a damaged one, loads as empty and `LoadOutcome` is unchanged. Details in
+[capture-without-pdf.md](capture-without-pdf.md).
+
 Related: [decision-reliability-and-redesign-plan.md](decision-reliability-and-redesign-plan.md),
 [categorizer-and-merge.md](categorizer-and-merge.md), [tooling-gate.md](tooling-gate.md).

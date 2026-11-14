@@ -26,3 +26,16 @@ Source: owner conversation, 2026-11-03, unless noted.
   - Newest-first statements whose rows all share one date are ordered by the running balance.
   - Tests: `test/parser_edge_test.dart`, built from synthetic positioned words, not PDFs.
 - Related: [owner-preferences.md](owner-preferences.md), [release-and-signing.md](release-and-signing.md).
+
+## SBI alert SMS (2026-11-14, synthetic, unverified)
+
+Feature 3 of [capture-without-pdf.md](capture-without-pdf.md) reads SBI alert SMS. The formats below are from
+commonly seen layouts, written from memory as synthetic test samples; no real SMS was seen by the agents.
+- Sender ids look like `XX-SBIUPI`, `VM-SBIINB`, `AX-SBIINB-S`, `ATMSBI`, `SBIPSG` (optional two-letter operator
+  prefix, optional one-letter suffix). Group companies (`SBICRD`, `SBILIFE`) match the rule too; their texts have
+  no bank balance, so nothing is stored.
+- Debit/credit alerts say "debited by" / "credited by" / "debit by TRANSFER of", an amount with `Rs`, `Rs.`, `INR`
+  or none (UPI alerts), the masked account `A/c X1234` or `XXXXXX1234`, and often "Avl Bal Rs 12,345.67". Many UPI
+  alerts have no balance. A 12-digit reference (UPI RRN) follows "Ref No"/"Refno".
+- Redacted real samples (from `/home/user/private_fixtures/`, never committed) should replace or extend the synthetic
+  rows in `test/sms_parser_test.dart` once the owner supplies them.

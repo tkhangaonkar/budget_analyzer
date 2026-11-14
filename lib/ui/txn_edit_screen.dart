@@ -22,6 +22,9 @@ class TxnEditScreen extends StatefulWidget {
   final String? note;
   final DateTime? date;
   final String? category;
+
+  /// The account a new payment is for (the SBI account of an SMS flag); the picker lists it.
+  final String? account;
   const TxnEditScreen({
     super.key,
     this.txn,
@@ -31,6 +34,7 @@ class TxnEditScreen extends StatefulWidget {
     this.note,
     this.date,
     this.category,
+    this.account,
   });
 
   @override
@@ -74,7 +78,7 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     _isDebit = t?.isDebit ?? widget.isDebit ?? true;
     _category = t?.category ?? widget.category;
     _kind = t?.kind ?? (_isDebit ? TxnKind.expense : TxnKind.income);
-    _account = t?.account ?? 'Cash';
+    _account = t?.account ?? widget.account ?? 'Cash';
   }
 
   @override
@@ -150,7 +154,12 @@ class _TxnEditScreenState extends State<TxnEditScreen> {
     final fromStatement = t != null && t.source != TxnSource.manual;
     final tk = AppTokens.of(context);
     final cat = _category == null ? null : s.cat(_category!);
-    final accounts = {'Cash', ...s.accounts.where((a) => !a.contains('••')), if (t != null) t.account}.toList();
+    final accounts = {
+      'Cash',
+      ...s.accounts.where((a) => !a.contains('••')),
+      if (t != null) t.account,
+      ?widget.account,
+    }.toList();
     final note = tk.caption.copyWith(color: tk.textMid, height: 1.4);
     // As wide as its longest item, but never wider than the row: at large text sizes the label is cut with an
     // ellipsis instead of overflowing (review fix, 2026-11-13).

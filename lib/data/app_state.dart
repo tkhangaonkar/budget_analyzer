@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../logic/analytics.dart';
 import '../logic/categorizer.dart';
+import '../logic/missing_money.dart';
+import '../logic/sms_parser.dart';
 import '../models/models.dart';
 import 'backup.dart';
 import '../parser/narration.dart';
@@ -160,6 +162,11 @@ class AppState extends ChangeNotifier implements BackupHost {
   @override
   BackupState backupState = const BackupNotConfigured();
   final List<Txn> txns = [];
+
+  /// The SBI alert SMS judged so far, oldest first, at most [smsMemoryLimit]: parsed fields only, never the
+  /// text. They are the anchors for "missing money" ([judgeSms]). Saved as `sms` in the data file, not in
+  /// backups: they describe this phone's SMS stream, and a restore keeps them.
+  final List<SmsRecord> smsLog = [];
   final List<SpendCategory> customCategories = [];
   final Map<String, String> userTags = {}; // tag -> category (overrides defaults)
   final Map<String, PayeeRule> payeeRules = {};
@@ -349,6 +356,61 @@ class AppState extends ChangeNotifier implements BackupHost {
   void _applyFile(Object? j) {
     _apply(_decode(j));
     backupState = BackupState.fromJson(j is Map ? j['backup'] : null);
+    smsLog
+      ..clear()
+      ..addAll(_smsLogFromJson(j is Map ? j['sms'] : null));
+  }
+
+  /// The saved `sms` list. Files from before this feature have none; an entry that is malformed is skipped,
+  /// never rejected, so a damaged `sms` can not stop the rest of the file from loading.
+  static List<SmsRecord> _smsLogFromJson(Object? v) {
+    if (v is! List) return [];
+    final out = [for (final e in v) ?SmsRecord.fromJson(e)];
+    return out.length > smsMemoryLimit ? out.sublist(out.length - smsMemoryLimit) : out;
+  }
+
+  /// Judges one parsed SMS against the payments and earlier SMS, stores what must be kept and saves. Returns the
+  /// verdict; a flag is shown by the caller. A duplicate or stale SMS changes nothing.
+  Future<SmsVerdict> recordSms(SmsRead sms, DateTime at) async {
+    final v = judgeSms(sms: sms, at: at, txns: txns, history: smsLog);
+    final rec = switch (v) {
+      SmsNoAnchor(:final record) => record,
+      SmsConsistent(:final record) => record,
+      SmsMissing(:final record) => record,
+      SmsDuplicate() || SmsStale() => null,
+    };
+    if (rec == null) return v;
+    smsLog.add(rec);
+    if (smsLog.length > smsMemoryLimit) smsLog.removeRange(0, smsLog.length - smsMemoryLimit);
+    await save();
+    return v;
+  }
+
+  /// The one place a flag's state changes ([SmsFlagState.next]). Saves when it changed.
+  Future<void> applySmsFlagEvent(String key, SmsFlagEvent e) async {
+    final i = smsLog.indexWhere((r) => r.key == key);
+    final flag = i < 0 ? null : smsLog[i].flag;
+    if (flag == null) return;
+    final next = flag.state.next(e);
+    if (next == flag.state) return;
+    smsLog[i] = smsLog[i].withFlag(flag.withState(next));
+    await save();
+  }
+
+  /// Flags still waiting for the owner, newest first. One whose payment has since appeared in the app (the
+  /// owner added it, or a statement brought it) is not shown: the same match the judge uses.
+  List<SmsRecord> get openSmsFlags => [
+    for (final r in smsLog.reversed)
+      if (r.flag?.state == SmsFlagState.open && !_flagResolved(r)) r,
+  ];
+
+  bool _flagResolved(SmsRecord r) {
+    final f = r.flag;
+    if (f == null || !f.equalsSmsAmount) return false;
+    final sms = SmsRead(isDebit: r.isDebit, amount: r.amount, balance: r.balance);
+    // Payments already counted for any SMS (this one included) do not resolve it.
+    final claimed = {for (final o in smsLog) ?o.matchedTxnId};
+    return findRecordedPayment(sms, r.at, txns, claimed, notBefore: r.at) != null;
   }
 
   /// The one place [backupState] changes (see [BackupState.next]). Saves when the saved part changed.
@@ -419,6 +481,7 @@ class AppState extends ChangeNotifier implements BackupHost {
     'catNames': builtinNames,
     'hiddenCats': hiddenCategories.toList()..sort(),
     'backup': ?backupState.toJson(),
+    'sms': ?(smsLog.isEmpty ? null : [for (final r in smsLog) r.toJson()]),
   };
 
   /// Replaces all data with [j]. Throws [FormatException] and changes nothing if [j] is not valid.
@@ -570,7 +633,11 @@ class AppState extends ChangeNotifier implements BackupHost {
 
   /// A backup: the data file without this phone's `backup` folder setting.
   @override
-  String exportBackup() => const JsonEncoder.withIndent(' ').convert(toJson()..remove('backup'));
+  String exportBackup() => const JsonEncoder.withIndent(' ').convert(
+    toJson()
+      ..remove('backup')
+      ..remove('sms'),
+  );
 
   /// Replaces all data with a backup. Throws [FormatException] (and keeps the current data) if
   /// [json] is not a valid Budget Analyzer backup, and [SaveFailure] if the backup was loaded but could not
@@ -1080,6 +1147,7 @@ class AppState extends ChangeNotifier implements BackupHost {
   Future<void> clearAll() async {
     txns.clear();
     payeeRules.clear();
+    smsLog.clear();
     await save();
   }
 
