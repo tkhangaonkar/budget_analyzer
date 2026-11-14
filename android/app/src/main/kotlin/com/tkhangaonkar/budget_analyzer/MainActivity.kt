@@ -12,6 +12,11 @@ import io.flutter.plugin.common.MethodChannel
 
 // FlutterFragmentActivity is required for the fingerprint (local_auth) prompt.
 class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        /** Action on the intent behind the "Looks like you just paid" notification. */
+        const val ACTION_QUICK_ADD = "com.tkhangaonkar.budget_analyzer.QUICK_ADD"
+    }
+
     private var channel: MethodChannel? = null
 
     /** Set when the nudge was tapped; Dart takes it once ("takeLaunchRequest") or gets it pushed. */

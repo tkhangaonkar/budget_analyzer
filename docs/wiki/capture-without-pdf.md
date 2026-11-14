@@ -41,3 +41,8 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   Lesson: a listener service runs without the Flutter engine, so its decision rule exists twice; guard the copy
   with a constants test.
 - 2026-11-14: review fix: `onCreate` ignores the re-delivered launch intent after recreation (rotation, process restore) via `NudgeWindow.shouldOpenOnCreate`; source-level guard in `test/nudge_test.dart` (failed first). Commit 64705dd.
+- 2026-11-14: after review fix 64705dd, the chief of staff found `MainActivity.ACTION_QUICK_ADD` used in three
+  Kotlin files but defined nowhere; the builder and `tool/check.sh` never compile Kotlin (no Android SDK in the
+  cloud environment). Defined it in a companion object. Lesson: Kotlin changes are unverified until the PR's
+  `flutter build apk --debug` job (`.github/workflows/pr-check.yml`) runs; open the PR for feature 1 and read
+  that job before trusting the Kotlin.
