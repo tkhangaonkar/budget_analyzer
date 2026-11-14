@@ -40,3 +40,4 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   has an override field. Not verified on a device: listener binding, tap on cold start, Android 13 permission.
   Lesson: a listener service runs without the Flutter engine, so its decision rule exists twice; guard the copy
   with a constants test.
+- 2026-11-14: review fix: `onCreate` ignores the re-delivered launch intent after recreation (rotation, process restore) via `NudgeWindow.shouldOpenOnCreate`; source-level guard in `test/nudge_test.dart` (failed first). Commit 64705dd.
