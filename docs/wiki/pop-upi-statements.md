@@ -36,3 +36,7 @@ Source: owner conversation, 2026-11-04, unless noted.
   `test/pop_odd_separator_test.dart`, including a local-only test against the owner's file that is skipped
   where the file is absent. The owner's PDF is never committed. See [parser-regressions.md](parser-regressions.md).
 - Related: [owner-preferences.md](owner-preferences.md) (POP is the owner's default UPI app).
+- On 2026-11-14 a receipt reader for POP's share-a-receipt screen was added (`lib/logic/receipt_parser.dart`).
+  Its layouts (amount under "Payment successful", "Paid to" then name then VPA, "UPI Ref No" with 12 digits) are
+  commonly seen UPI receipt layouts, NOT a confirmed POP format: no real receipt has been seen. See
+  [capture-without-pdf.md](capture-without-pdf.md).

@@ -49,6 +49,8 @@ android {
 
     buildTypes {
         release {
+            // Adds -dontwarn for the optional ML Kit recognisers; minify settings stay Flutter's defaults.
+            proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

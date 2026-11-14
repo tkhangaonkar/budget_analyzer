@@ -18,6 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The runner disk filled up during the release build (annotation: "No space left on device", run 43572737055).
+      # Remove preinstalled toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc "$AGENT_TOOLSDIRECTORY/CodeQL" /usr/local/share/boost
+          df -h /
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -36,6 +43,18 @@ jobs:
 
       - name: Build debug APK
         run: flutter build apk --debug
+
+      # The app must keep no internet permission (owner rule). Debug and profile manifests hold INTERNET for the
+      # Flutter tool, so only the release APK's merged manifest is checked.
+      - name: Release APK must not hold INTERNET
+        run: |
+          flutter build apk --release
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions build/app/outputs/flutter-apk/app-release.apk | tee permissions.txt
+          grep -q 'USE_BIOMETRIC' permissions.txt || { echo "::error::could not read the release permissions"; exit 1; }
+          if grep -q 'android.permission.INTERNET' permissions.txt; then
+            echo "::error::the release APK declares android.permission.INTERNET"; exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
