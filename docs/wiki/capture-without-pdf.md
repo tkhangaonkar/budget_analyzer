@@ -49,8 +49,8 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
 - 2026-11-14: PR https://github.com/tkhangaonkar/budget_analyzer/pull/5 (head 2457075) passed the `check` job,
   which includes `flutter build apk --debug`; the Kotlin compiled for the first time there. Still not tried on a
   device. Feature 2 waits for the owner to merge PR 5 so it starts from the new `main`, one PR per feature.
-- 2026-11-14: feature 2 (share a POP receipt) built on branch claude/brave-hawking-x28ik4 (commit hash in the
-  next line). Flow: Android share sheet (`image/*`, `text/plain`) -> `MainActivity.kt` copies the picture to the
+- 2026-11-14: feature 2 (share a POP receipt) built on branch claude/brave-hawking-x28ik4 (commit a70753e;
+  wiki note in the following commit). Flow: Android share sheet (`image/*`, `text/plain`) -> `MainActivity.kt` copies the picture to the
   app cache (or takes the text) -> Dart OCR -> `parseReceipt` -> existing `TxnEditScreen` prefilled (amount,
   payee, date, "UPI ref ..." in the note), never saved without the owner's Save. State machine
   `lib/logic/share_flow.dart` (idle, reading, confirming, failed; one `next`); controller
