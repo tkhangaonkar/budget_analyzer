@@ -46,6 +46,7 @@ dependencies:
   speech_to_text: ^7.5.0
   saf_util: ^3.1.1
   saf_stream: ^4.0.3
+  google_mlkit_text_recognition: ^1.0.3
 
 dev_dependencies:
   flutter_test:
