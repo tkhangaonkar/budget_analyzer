@@ -64,6 +64,23 @@ SmsRecord _rec({required bool equalsSms}) => SmsRecord(
 
 void main() {
   tearDown(() => smsHost = ChannelSmsHost());
+  testWidgets('needs-permission state explains Allow restricted settings; tile says no alert while closed', (
+    tester,
+  ) async {
+    smsHost = _Host(const SmsStatus(enabled: true, permissionGranted: false, postAllowed: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const Scaffold(
+          body: SingleChildScrollView(child: SmsSection(gap: SizedBox(height: 8))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Allow restricted settings'), findsWidgets);
+    expect(find.textContaining('three-dot menu'), findsWidgets);
+    expect(find.textContaining('No alert is shown while the app is closed'), findsOneWidget);
+  });
   for (final dark in [true, false]) {
     for (final size in const [Size(360, 640), Size(412, 915)]) {
       testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} text x1.5 dark=$dark', (tester) async {

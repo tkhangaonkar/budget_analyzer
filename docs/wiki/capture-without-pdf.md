@@ -149,3 +149,13 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
     sideloaded apps may block `RECEIVE_SMS`), real SBI formats and sender ids, notification tap on cold start,
     Kotlin (compiled only in the PR's `flutter build apk --debug` job; R8 rules unchanged because nothing is
     reflected). Screenshots: `SMS_SHOTS=<dir> flutter test --update-goldens test/sms_screens_test.dart`.
+  - 2026-11-14 review fix (commit COMMIT): the needs-permission tile and the SMS permission tile now tell the owner
+    to use App info > three-dot menu > "Allow restricted settings" when SMS is greyed out on Android 13+ (sideloaded
+    APK); the Bank SMS alerts tile states that no alert is shown while the app is closed (the flag appears when the
+    app is next opened or resumed; behaviour unchanged, owner decision on changing it pending). Test in
+    `test/sms_screens_test.dart`.
+  - **Backlog (review's optional items, deferred 2026-11-14):** drain deletes the queue file before Dart parses
+    (a kill in between loses alerts); `onDestroy` can null a newer activity's `smsChannel`; `_drain` exceptions are
+    unhandled for unawaited callers; SBICARD/SBILIFE senders pass the sender check (add a corpus test); the
+    notification shows the balance on the lock screen (consider VISIBILITY_PRIVATE); a resolved flag does not
+    cancel its system notification.

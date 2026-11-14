@@ -61,8 +61,10 @@ class _SmsSectionState extends State<SmsSection> with WidgetsBindingObserver {
               icon: Icons.sms_outlined,
               color: t.accent,
               title: 'Flag missing money from SBI SMS',
-              subtitle: 'Compares the balance in each new SBI alert with what this app expects.',
-              subtitleMaxLines: 3,
+              subtitle:
+                  'Compares the balance in each new SBI alert with what this app expects. No alert is shown while the app is '
+                  'closed; the flag appears the next time you open the app or come back to it.',
+              subtitleMaxLines: 6,
               onTap: () => _setEnabled(!st.enabled),
               trailing: Switch(value: st.enabled, onChanged: _setEnabled),
             ),
@@ -79,7 +81,10 @@ class _SmsSectionState extends State<SmsSection> with WidgetsBindingObserver {
               color: st.permissionGranted ? t.success : (phase == SmsPhase.needsPermission ? t.danger : null),
               title: st.permissionGranted ? 'SMS permission: allowed' : 'SMS permission: not allowed',
               subtitle: switch (phase) {
-                SmsPhase.needsPermission => 'Tap here, then allow SMS for Budget Analyzer in the Permissions list.',
+                SmsPhase.needsPermission =>
+                  'Tap here, then allow SMS for Budget Analyzer in the Permissions list. If SMS is greyed out, go back '
+                      'to App info, tap the three-dot menu at the top right, choose "Allow restricted settings", then '
+                      'try again.',
                 SmsPhase.active =>
                   st.postAllowed
                       ? 'Working. The app only receives new messages as they arrive.'
@@ -89,7 +94,7 @@ class _SmsSectionState extends State<SmsSection> with WidgetsBindingObserver {
                       ? 'Allowed, but the SMS alerts are switched off.'
                       : 'Asked once, when you switch this on.',
               },
-              subtitleMaxLines: 3,
+              subtitleMaxLines: 8,
               onTap: smsHost.openAppSettings,
             ),
           ],
