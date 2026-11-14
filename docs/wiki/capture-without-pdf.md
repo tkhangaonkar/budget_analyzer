@@ -89,3 +89,4 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
   ACCESS_NETWORK_STATE kept in the release manifest (INTERNET still removed, CI guard unchanged). Backlog
   (optional review nits, deferred): drop when Navigator is null, no size cap on the shared URI, "Total incl. fee"
   line skipped by the parser, OCR may misread the rupee sign.
+- 2026-11-14: CI release build failed in `:app:minifyReleaseWithR8` (Missing class ...mlkit.vision.text.{chinese,devanagari,japanese,korean}.*TextRecognizerOptions[$Builder], referenced by google_mlkit_text_recognition). Fix: narrow `-dontwarn` rules in `android/app/proguard-rules.pro`, wired via `proguardFiles` in the release buildType; minify untouched. Lesson: the debug build skips R8, so release-only failures show up only in the PR release step; read the missing class names from the CI log.
