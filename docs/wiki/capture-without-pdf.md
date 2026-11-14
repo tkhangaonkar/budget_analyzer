@@ -159,3 +159,8 @@ the phone; the app keeps no internet permission (see [owner-preferences.md](owne
     unhandled for unawaited callers; SBICARD/SBILIFE senders pass the sender check (add a corpus test); the
     notification shows the balance on the lock screen (consider VISIBILITY_PRIVATE); a resolved flag does not
     cancel its system notification.
+- 2026-11-14: on the review of a976574 the owner decided (chief-of-staff session) to accept, for now, that the SBI
+  SMS flag and its notification appear only when the app is next opened or resumed, with nothing shown at arrival
+  while the app is closed. Options not taken: an opt-in generic "SBI alert received" ping from the receiver, and a
+  precise alert from a balance snapshot Dart writes for Kotlin. Revisit after the owner has tried it on the phone.
+  Required review fix: 4625773 (restricted-settings guidance on Android 13+, closed-app statement in the tile).
